@@ -87,14 +87,16 @@ public class AdminRuntimeSettingsService : IAdminRuntimeSettingsService
 
             Normalize(settings);
 
+            settings.BahaliEnabled = request.BahaliEnabled;
+            settings.BuludEnabled = request.BuludEnabled;
             settings.BinaryEnabled = request.BinaryEnabled;
             settings.ForexEnabled = request.ForexEnabled;
 
-            settings.ForexTimeframe = request.ForexTimeframe is "1min" or "5min" or "15min"
+            settings.ForexTimeframe = request.ForexTimeframe is "1min" or "5min" or "15min" or "30min"
                 ? request.ForexTimeframe
                 : "15min";
 
-            settings.BinaryTimeframe = request.BinaryTimeframe is "1min" or "5min" or "15min"
+            settings.BinaryTimeframe = request.BinaryTimeframe is "1min" or "5min" or "15min" or "30min"
                 ? request.BinaryTimeframe
                 : "15min";
 

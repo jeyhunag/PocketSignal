@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using PocketSignal.Api.Data;
 using PocketSignal.Api.Services;
 using PocketSignal.Api.Services.Admin;
-using PocketSignal.Api.Services.Analysis;
 using PocketSignal.Api.Services.Binary;
 using PocketSignal.Api.Services.Forex;
 using PocketSignal.Api.Services.MarketData;
@@ -49,11 +48,8 @@ builder.Services.AddHttpClient<IMarketDataService, TwelveDataMarketDataService>(
 // Admin runtime settings
 builder.Services.AddSingleton<IAdminRuntimeSettingsService, AdminRuntimeSettingsService>();
 
-// Core analysis engine
-builder.Services.AddSingleton<IMarketAnalysisEngine, MarketAnalysisEngine>();
-
 // Binary services
-builder.Services.AddScoped<ISmartSignalService, CassandraBinarySignalService>();
+builder.Services.AddScoped<ISmartSignalService, BinarySignalService>();
 builder.Services.AddScoped<ISignalNotificationService, SignalNotificationService>();
 builder.Services.AddScoped<IBinaryChartImageService, BinaryChartImageService>();
 builder.Services.AddSingleton<ISignalResultTracker, SignalResultTracker>();
@@ -61,9 +57,7 @@ builder.Services.AddSingleton<IDailyStatsService, DailyStatsService>();
 builder.Services.AddSingleton<IBinaryDailyResultSummaryService, BinaryDailyResultSummaryService>();
 
 // Forex services
-builder.Services.AddScoped<CoreForexSignalService>();
-builder.Services.AddScoped<XauUsdScalpingSignalService>();
-builder.Services.AddScoped<IForexSignalService, ForexSignalRouterService>();
+builder.Services.AddScoped<IForexSignalService, StrategySignalService>();
 
 builder.Services.AddScoped<IForexNotificationService, ForexNotificationService>();
 builder.Services.AddScoped<IForexSignalDatabaseService, ForexSignalDatabaseService>();
@@ -75,7 +69,6 @@ builder.Services.AddSingleton<IMt5AutoTradeQueueService, Mt5AutoTradeQueueServic
 
 // Telegram
 builder.Services.AddHttpClient<ITelegramService, TelegramService>();
-builder.Services.AddHttpClient<GeminiBinaryClient>();
 
 
 // Workers

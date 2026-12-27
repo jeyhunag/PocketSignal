@@ -50,7 +50,7 @@ public class TwelveDataMarketDataService : IMarketDataService
         var encodedSymbol = Uri.EscapeDataString(symbol);
 
         var url =
-            $"time_series?symbol={encodedSymbol}&interval={interval}&outputsize={outputSize}&apikey={apiKey}";
+            $"time_series?symbol={encodedSymbol}&interval={interval}&outputsize={outputSize}&timezone=UTC&apikey={apiKey}";
 
         var response = await _httpClient.GetFromJsonAsync<TwelveDataResponse>(
             url,

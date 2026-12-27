@@ -2,6 +2,9 @@
 
 public class AdminRuntimeSettings
 {
+    public bool BahaliEnabled { get; set; } = false;
+    public bool BuludEnabled { get; set; } = false;
+
     public bool BinaryEnabled { get; set; } = true;
 
     public string BinaryActiveSymbol { get; set; } = "EUR/USD";
@@ -33,10 +36,8 @@ public class AdminRuntimeSettings
 
     public bool ForexEnabled { get; set; } = true;
 
-    // Cassandra analiz timeframe-i: "1min", "5min", "15min".
     public string ForexTimeframe { get; set; } = "15min";
 
-    // Binary Cassandra timeframe-i.
     public string BinaryTimeframe { get; set; } = "15min";
 
     // Köhnə sistemlə uyğunluq üçün qalır.

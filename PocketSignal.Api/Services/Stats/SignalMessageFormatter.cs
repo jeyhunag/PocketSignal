@@ -9,19 +9,16 @@ public static class SignalMessageFormatter
     {
         var sb = new StringBuilder();
 
+        sb.AppendLine($"BINARY | {signal.StrategyName} | {signal.Timeframe}");
         if (signal.Direction == "WAIT")
         {
-            sb.AppendLine($"{signal.Symbol} WAIT {signal.Confidence}%");
+            sb.AppendLine($"{signal.Symbol} WAIT");
             return sb.ToString();
         }
 
-        var direction = signal.Direction == "LONG"
-            ? "Long"
-            : signal.Direction == "SHORT"
-                ? "Short"
-                : signal.Direction;
-
-        sb.AppendLine($"🚨 {signal.Symbol} {direction} {signal.Confidence}% | {signal.ExpiryMinutes} dəqiqə");
+        sb.AppendLine($"🚨 {signal.Symbol} {signal.Direction} | {signal.Grade} | {signal.ExpiryMinutes} dəqiqə");
+        if (signal.LastClose > 0)
+            sb.AppendLine($"Close: {signal.LastClose:0.#####}");
         sb.AppendLine();
 
         if (signal.ValidForSeconds > 0)

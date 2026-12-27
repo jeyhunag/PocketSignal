@@ -1,221 +1,99 @@
-﻿using System.Globalization;
+using PocketSignal.Api.Services.MarketData;
+using PocketSignal.Api.Models;
 using PocketSignal.Api.Models.Common;
-using PocketSignal.Api.Models.Forex;
 using PocketSignal.Api.Services.Forex;
 
 namespace PocketSignal.Api.Services.Backtest;
 
-/// <summary>
-/// Forex strategiyası üçün walk-forward backtest mühərriki.
-///
-/// Necə işləyir:
-/// 1. Tarixi datanı (M15/M5/M1) bir dəfə çəkir.
-/// 2. M1 candle-ları boyunca addım-addım irəliləyir.
-/// 3. Hər addımda kursoru o ana qoyur və strategiyanı çağırır.
-/// 4. Strategiya signal verərsə, gələcək candle-larda TP1/TP2/SL-dən hansının
-///    əvvəl vurulduğunu yoxlayır → WIN / LOSS.
-/// 5. Sonda statistika çıxarır: win-rate, profit factor, drawdown və s.
-/// </summary>
-public class ForexBacktestEngine
+public static class ForexBacktestEngine
 {
-    private readonly ReplayMarketDataService _replay;
+    public static List<Candle> ClosedCandles(IEnumerable<CandleDto> rows, string symbol,
+        TimeSpan interval, DateTime cutoffUtc) =>
+        StrategyCandles.ClosedCandles(rows, symbol, interval, cutoffUtc);
 
-    public ForexBacktestEngine(ReplayMarketDataService replay)
+    public static BacktestReport Run(string strategy, string symbol, string timeframe,
+        IReadOnlyList<Candle> candles, TimeSpan interval, CancellationToken cancellationToken)
     {
-        _replay = replay;
-    }
-
-    public async Task<BacktestReport> RunAsync(
-        string symbol,
-        List<CandleDto> m15,
-        List<CandleDto> m5,
-        List<CandleDto> m1,
-        int stepEveryNCandles = 5,
-        string strategyName = "breaker",
-        CancellationToken cancellationToken = default)
-    {
-        _replay.LoadHistory("15min", m15);
-        _replay.LoadHistory("5min", m5);
-        _replay.LoadHistory("1min", m1);
-
-        // Strategiya seçimi. Hər ikisi IForexSignalService implement edir,
-        // ona görə engine eyni qalır.
-        IForexSignalService strategy = strategyName.ToLowerInvariant() switch
-        {
-            "ema" => new EmaPullbackForexSignalService(_replay),
-            _ => new CoreForexSignalService(
-                _replay,
-                new Microsoft.Extensions.Caching.Memory.MemoryCache(
-                    new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()))
-        };
-
-        var m1Series = _replay.GetFullSeries("1min")
-            .Select(ToCandle)
-            .OrderBy(x => x.time)
-            .ToList();
-
         var report = new BacktestReport
         {
-            Symbol = symbol,
-            FromUtc = m1Series.FirstOrDefault().time,
-            ToUtc = m1Series.LastOrDefault().time
+            Symbol = symbol, FromUtc = candles[0].Time, ToUtc = candles[^1].Time + interval,
+            MaxHoldMinutes = Math.Max(240, (int)interval.TotalMinutes)
         };
-
-        // İlk 260 candle strategiyanın tarixçə tələbi üçün lazımdır, ondan sonra başla.
-        var startIndex = 260;
-
-        // Hold müddəti candle SAYI ilə ölçülür (timeframe-dən asılı olmasın).
-        // M1-də 80 candle = ~1.3 saat; M15-də 80 candle = 20 saat. Hər ikisi məntiqli.
-        var maxHoldCandles = 80;
-
-        // Eyni anda yalnız 1 açıq trade (real davranışa uyğun).
-        var openTrade = false;
-        var tradeOpenIndex = 0;
-
-        for (var i = startIndex; i < m1Series.Count; i += stepEveryNCandles)
+        BacktestTrade? position = null;
+        for (int i = StrategyCandles.Count; i < candles.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-
-            var now = m1Series[i].time;
-
-            // Açıq trade varsa, yeni signal axtarma (overlapping qarşısı).
-            if (openTrade)
+            var bar = candles[i];
+            if (position == null)
             {
-                if (i - tradeOpenIndex >= maxHoldCandles)
-                    openTrade = false;
-                else
+                var closed = StrategyCandles.Window(candles, i);
+                var signal = TradingStrategies.Evaluate(strategy, symbol, timeframe, closed);
+                if (signal.Direction is not ("LONG" or "SHORT"))
                     continue;
+
+                // The signal is known only after the previous close. Reprice risk at the fill.
+                var side = signal.Direction == "LONG" ? 1 : -1;
+                var risk = side * (bar.Open - signal.StopLoss);
+                var reward = side * (signal.TakeProfit1 - bar.Open);
+                if (signal.StopLoss <= 0 || signal.TakeProfit1 <= 0 || risk <= 0 || reward <= 0)
+                {
+                    report.SkippedEntries++;
+                    continue;
+                }
+
+                position = new BacktestTrade
+                {
+                    Direction = signal.Direction, EntryTimeUtc = bar.Time, Entry = bar.Open,
+                    StopLoss = signal.StopLoss, TakeProfit1 = signal.TakeProfit1,
+                    TakeProfit2 = signal.TakeProfit2, Confidence = signal.Confidence,
+                    Grade = signal.Grade, RiskReward1 = reward / risk
+                };
             }
 
-            _replay.SetCursor(now);
-
-            ForexTradeSignal signal;
-            try
+            if (TryExit(position, bar, interval, report.MaxHoldMinutes))
             {
-                signal = await strategy.AnalyzeAsync(symbol, "15min", cancellationToken);
+                report.Trades.Add(position);
+                position = null;
             }
-            catch
-            {
-                continue;
-            }
-
-            if (signal.Direction != "LONG" && signal.Direction != "SHORT")
-                continue;
-
-            // Signal var — gələcək candle-larla nəticəni simulyasiya et.
-            var outcome = SimulateOutcome(
-                signal,
-                m1Series,
-                i,
-                maxHoldCandles);
-
-            if (outcome == TradeOutcome.NoFill)
-                continue;
-
-            var trade = new BacktestTrade
-            {
-                Direction = signal.Direction,
-                EntryTimeUtc = now,
-                Entry = signal.EntryPrice,
-                StopLoss = signal.StopLoss,
-                TakeProfit1 = signal.TakeProfit1,
-                TakeProfit2 = signal.TakeProfit2,
-                Confidence = signal.Confidence,
-                Grade = signal.Grade,
-                RiskReward1 = signal.RiskReward1,
-                Outcome = outcome.ToString()
-            };
-
-            // R-multiple: WIN_TP2 = +RR2, WIN_TP1 = +RR1, LOSS = -1R
-            trade.RMultiple = outcome switch
-            {
-                TradeOutcome.WinTp2 => (double)signal.RiskReward2,
-                TradeOutcome.WinTp1 => (double)signal.RiskReward1,
-                TradeOutcome.Loss => -1.0,
-                _ => 0.0
-            };
-
-            report.Trades.Add(trade);
-
-            openTrade = true;
-            tradeOpenIndex = i;
         }
-
+        report.OpenTrade = position;
         report.Compute();
         return report;
     }
 
-    /// <summary>
-    /// Signal açıldıqdan sonra gələcək M1 candle-larında TP/SL ardıcıllığını yoxlayır.
-    /// Eyni candle-da həm TP, həm SL toxunularsa, mühafizəkar davranıb LOSS sayır.
-    /// </summary>
-    private static TradeOutcome SimulateOutcome(
-        ForexTradeSignal signal,
-        List<(DateTime time, double o, double h, double l, double c)> series,
-        int entryIndex,
-        int maxHoldCandles)
+    private static bool TryExit(BacktestTrade trade, Candle bar, TimeSpan interval, int maxMinutes)
     {
-        var entry = (double)signal.EntryPrice;
-        var sl = (double)signal.StopLoss;
-        var tp1 = (double)signal.TakeProfit1;
-        var tp2 = (double)signal.TakeProfit2;
+        var buy = trade.Direction == "LONG";
+        var stop = trade.StopLoss;
+        var target = trade.TakeProfit1;
+        var gapStop = buy ? bar.Open <= stop : bar.Open >= stop;
+        var gapTarget = buy ? bar.Open >= target : bar.Open <= target;
+        var hitStop = buy ? bar.Low <= stop : bar.High >= stop;
+        var hitTarget = buy ? bar.High >= target : bar.Low <= target;
 
-        var isLong = signal.Direction == "LONG";
-        var hitTp1 = false;
-
-        var endIndex = Math.Min(series.Count - 1, entryIndex + maxHoldCandles);
-
-        for (var j = entryIndex + 1; j <= endIndex; j++)
+        // Opening gaps are known first. Otherwise resolve ambiguous OHLC bars stop-first.
+        if (gapStop || (hitStop && !gapTarget))
         {
-            var candle = series[j];
-
-            if (isLong)
-            {
-                var slHit = candle.l <= sl;
-                var tp1Hit = candle.h >= tp1;
-                var tp2Hit = candle.h >= tp2;
-
-                // Eyni candle-da SL və TP → mühafizəkar: SL əvvəl sayılır.
-                if (slHit && (tp1Hit || tp2Hit))
-                    return hitTp1 ? TradeOutcome.WinTp1 : TradeOutcome.Loss;
-
-                if (tp2Hit) return TradeOutcome.WinTp2;
-                if (tp1Hit) hitTp1 = true;
-                if (slHit) return hitTp1 ? TradeOutcome.WinTp1 : TradeOutcome.Loss;
-            }
-            else
-            {
-                var slHit = candle.h >= sl;
-                var tp1Hit = candle.l <= tp1;
-                var tp2Hit = candle.l <= tp2;
-
-                if (slHit && (tp1Hit || tp2Hit))
-                    return hitTp1 ? TradeOutcome.WinTp1 : TradeOutcome.Loss;
-
-                if (tp2Hit) return TradeOutcome.WinTp2;
-                if (tp1Hit) hitTp1 = true;
-                if (slHit) return hitTp1 ? TradeOutcome.WinTp1 : TradeOutcome.Loss;
-            }
+            trade.ExitPrice = gapStop ? bar.Open : stop;
+            trade.Outcome = "SL";
+        }
+        else if (gapTarget || hitTarget)
+        {
+            trade.ExitPrice = target;
+            trade.Outcome = "TP1";
+        }
+        else if (bar.Time + interval >= trade.EntryTimeUtc.AddMinutes(maxMinutes))
+        {
+            trade.ExitPrice = bar.Close;
+            trade.Outcome = "TIMEOUT";
+        }
+        else
+        {
+            return false;
         }
 
-        // Vaxt bitdi: TP1 vurulmuşdusa kiçik qazanc, yoxsa nəticəsiz (filtir).
-        return hitTp1 ? TradeOutcome.WinTp1 : TradeOutcome.NoFill;
-    }
-
-    private static (DateTime time, double o, double h, double l, double c) ToCandle(CandleDto c)
-    {
-        var formats = new[] { "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm", "yyyy-MM-dd" };
-        DateTime.TryParseExact(c.DateTime, formats, CultureInfo.InvariantCulture,
-            DateTimeStyles.None, out var t);
-
-        return (t, (double)c.Open, (double)c.High, (double)c.Low, (double)c.Close);
-    }
-
-    private enum TradeOutcome
-    {
-        NoFill,
-        Loss,
-        WinTp1,
-        WinTp2
+        trade.ExitBarOpenUtc = bar.Time;
+        trade.RMultiple = (double)((trade.ExitPrice - trade.Entry) / (trade.Entry - stop));
+        return true;
     }
 }

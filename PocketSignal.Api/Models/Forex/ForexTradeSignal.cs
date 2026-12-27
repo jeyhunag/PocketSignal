@@ -4,6 +4,7 @@ namespace PocketSignal.Api.Models.Forex;
 
 public class ForexTradeSignal
 {
+    public string StrategyName { get; set; } = string.Empty;
     public string Symbol { get; set; } = string.Empty;
 
     // LONG, SHORT, WAIT
@@ -63,7 +64,6 @@ public class ForexTradeSignal
     // Hazırkı (son) qiymət.
     public decimal LastPrice { get; set; }
 
-    // Cassandra formatlı analiz mətni (şəkil altında göndərilir).
     public string BiasNote { get; set; } = string.Empty;
 
     // Biasa TƏRS zona (əks istiqamətdə ən güclü səviyyə — güclü tepki gözlənilir).

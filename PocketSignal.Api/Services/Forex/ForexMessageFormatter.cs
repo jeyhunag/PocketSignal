@@ -12,8 +12,7 @@ public static class ForexMessageFormatter
             signal.Direction != "LONG" && signal.Direction != "SHORT" ||
             signal.EntryPrice <= 0 ||
             signal.StopLoss <= 0 ||
-            signal.TakeProfit1 <= 0 ||
-            signal.TakeProfit2 <= 0)
+            signal.TakeProfit1 <= 0)
         {
             return FormatWait(signal);
         }
@@ -24,17 +23,18 @@ public static class ForexMessageFormatter
 
         var sb = new StringBuilder();
 
-        sb.AppendLine("🚨 FOREX SIGNAL");
+        sb.AppendLine($"🚨 FOREX | {signal.StrategyName} | {signal.Timeframe}");
         sb.AppendLine();
 
-        sb.AppendLine($"{icon} {signal.Confidence}% | {signal.Symbol} {signal.Direction}");
+        sb.AppendLine($"{icon} {signal.Symbol} {signal.Direction} | {signal.Grade}");
         sb.AppendLine();
 
         sb.AppendLine("Trade Plan:");
         sb.AppendLine($"Entry: {FormatPrice(signal.EntryPrice)}");
         sb.AppendLine($"Stop Loss: {FormatPrice(signal.StopLoss)}");
         sb.AppendLine($"Take Profit 1: {FormatPrice(signal.TakeProfit1)}");
-        sb.AppendLine($"Take Profit 2: {FormatPrice(signal.TakeProfit2)}");
+        if (signal.TakeProfit2 > 0)
+            sb.AppendLine($"Take Profit 2: {FormatPrice(signal.TakeProfit2)}");
         sb.AppendLine();
 
         if (signal.RiskPips > 0)
@@ -66,11 +66,10 @@ public static class ForexMessageFormatter
     {
         var sb = new StringBuilder();
 
-        sb.AppendLine("⏳ FOREX WAIT");
+        sb.AppendLine($"⏳ FOREX WAIT | {signal.StrategyName} | {signal.Timeframe}");
         sb.AppendLine();
 
         sb.AppendLine($"Symbol: {signal.Symbol}");
-        sb.AppendLine($"Confidence: {signal.Confidence}%");
         sb.AppendLine($"Grade: {signal.Grade}");
         sb.AppendLine();
 
@@ -86,18 +85,6 @@ public static class ForexMessageFormatter
         else
         {
             sb.AppendLine("Setup hələ tam hazır deyil.");
-        }
-
-        if (signal.StrategyResults.Count > 0)
-        {
-            sb.AppendLine();
-            sb.AppendLine("Strategy scores:");
-
-            foreach (var strategy in signal.StrategyResults.Take(5))
-            {
-                sb.AppendLine(
-                    $"- {strategy.StrategyName}: {strategy.Direction} {strategy.Score}/{strategy.MaxScore}");
-            }
         }
 
         return sb.ToString();

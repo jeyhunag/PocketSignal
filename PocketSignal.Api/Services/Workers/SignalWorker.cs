@@ -93,7 +93,6 @@ public class SignalWorker : BackgroundService
         var dailyStatsService =
             scope.ServiceProvider.GetRequiredService<IDailyStatsService>();
 
-        // Cassandra Entry/Exit vermir — trade result tracker (WIN/LOSS) söndürülüb.
 
         var binaryTimeframe = string.IsNullOrWhiteSpace(settings.BinaryTimeframe)
             ? "15min"
@@ -106,26 +105,36 @@ public class SignalWorker : BackgroundService
 
             try
             {
-                var signal = await smartSignalService.AnalyzeAsync(
+                var signals = await smartSignalService.AnalyzeAllAsync(
                     symbol,
                     binaryTimeframe,
                     cancellationToken);
 
-                var result = await notificationService.NotifyIfValidSignalAsync(
-                    signal,
-                    cancellationToken);
+                foreach (var signal in signals)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    try
+                    {
+                        var result = await notificationService.NotifyIfValidSignalAsync(
+                            signal,
+                            cancellationToken);
 
-                dailyStatsService.RecordCheck(
-                    signal,
-                    result.Sent,
-                    result.Message);
+                        dailyStatsService.RecordCheck(
+                            signal,
+                            result.Sent,
+                            result.Message);
 
-                _logger.LogInformation(
-                    "BINARY | Symbol: {Symbol} | Direction: {Direction} | Sent: {Sent} | Message: {Message}",
-                    signal.Symbol,
-                    signal.Direction,
-                    result.Sent,
-                    result.Message);
+                        _logger.LogInformation(
+                            "BINARY | {Strategy} {Symbol} {Direction} | Sent: {Sent} | {Message}",
+                            signal.StrategyName, signal.Symbol, signal.Direction,
+                            result.Sent, result.Message);
+                    }
+                    catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                    {
+                        _logger.LogError(ex, "Signal processing failed for {Symbol} {Strategy}",
+                            symbol, signal.StrategyName);
+                    }
+                }
             }
             catch (Exception ex)
             {

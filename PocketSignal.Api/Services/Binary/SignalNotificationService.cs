@@ -39,21 +39,14 @@ public class SignalNotificationService : ISignalNotificationService
             return (false, "Binary direction LONG/SHORT deyil, Telegram-a gonderilmedi.");
         }
 
-        // Cassandra bias verirsə göndərilir — forex kimi, confidence yoxlaması yoxdur.
-
-        // VACIB:
-        // Burada expiry-ni cache key-den cixardiq.
-        // Evvel: USD/CAD LONG 12m ve USD/CAD LONG 10m ayri sayilirdi.
-        // Indi: USD/CAD LONG ucun expiry bitene qeder tekrar signal getmeyecek.
-        var cacheKey =
-     $"binary-telegram-cooldown:{Normalize(signal.Symbol)}";
+        var cacheKey = $"binary:{Normalize(signal.Symbol)}:{signal.Timeframe}:{signal.StrategyName}";
 
         if (_cache.TryGetValue(cacheKey, out _))
         {
             return (false, $"Binary cooldown aktivdir. {signal.Symbol} ucun evvelki signalin expiry vaxti bitmeyib.");
         }
 
-        var message = BuildCassandraMessage(signal);
+        var message = SignalMessageFormatter.Format(signal);
 
         var chartImagePath = await TryCreateChartImageAsync(
             signal,
@@ -73,7 +66,7 @@ public class SignalNotificationService : ISignalNotificationService
 
                 sentAsPhoto = true;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 _logger.LogWarning(
                     ex,
@@ -104,23 +97,6 @@ public class SignalNotificationService : ISignalNotificationService
             : (true, $"Binary signal Telegram-a text kimi gonderildi. Cooldown: {cooldownMinutes} deqiqe.");
     }
 
-    private static string BuildCassandraMessage(SmartTradeSignal signal)
-    {
-        var icon = signal.Bias == "SELL" ? "🔴" : "🟢";
-        var header = $"🏷️ Bias: {signal.Bias}\n\n";
-        var body = string.IsNullOrWhiteSpace(signal.BiasNote)
-            ? signal.Message
-            : signal.BiasNote;
-        return $"{icon} Cassandra Analysis - {InstrumentName(signal.Symbol)}\n\n{header}{body}";
-    }
-
-    private static string InstrumentName(string symbol)
-    {
-        var s = symbol.ToUpperInvariant();
-        if (s.Contains("XAU")) return "GOLD";
-        return symbol;
-    }
-
     private async Task<string?> TryCreateChartImageAsync(
         SmartTradeSignal signal,
         CancellationToken cancellationToken)
@@ -131,7 +107,7 @@ public class SignalNotificationService : ISignalNotificationService
                 signal,
                 cancellationToken);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning(
                 ex,
