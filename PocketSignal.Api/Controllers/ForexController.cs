@@ -82,7 +82,6 @@ public class ForexController : ControllerBase
                 result.Message,
                 cancellationToken);
 
-            // Cassandra order/trade vermir — trade result tracker çağırılmır.
 
             return Ok(new
             {

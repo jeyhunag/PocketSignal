@@ -89,9 +89,8 @@ public class ForexWorker : BackgroundService
         var forexSignalDatabaseService =
             scope.ServiceProvider.GetRequiredService<IForexSignalDatabaseService>();
 
-        // Cassandra Entry/SL/TP vermir — trade result tracker söndürülüb.
 
-        // Admin paneldən seçilmiş timeframe (1min/5min/15min).
+        // Admin paneldən seçilmiş timeframe (1min/5min/15min/30min).
         var timeframe = string.IsNullOrWhiteSpace(settings.ForexTimeframe)
             ? "15min"
             : settings.ForexTimeframe;
@@ -103,36 +102,37 @@ public class ForexWorker : BackgroundService
 
             try
             {
-                var signal = await forexSignalService.AnalyzeAsync(
+                var signals = await forexSignalService.AnalyzeAllAsync(
                     symbol,
                     timeframe,
                     cancellationToken);
 
-                var result = await forexNotificationService.NotifyIfValidSignalAsync(
-                    signal,
-                    cancellationToken);
+                foreach (var signal in signals)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    try
+                    {
+                        var result = await forexNotificationService.NotifyIfValidSignalAsync(
+                            signal,
+                            cancellationToken);
 
-                var savedSignalId = await forexSignalDatabaseService.SaveSignalAsync(
-                    signal,
-                    result.Sent,
-                    result.Message,
-                    cancellationToken);
+                        var savedSignalId = await forexSignalDatabaseService.SaveSignalAsync(
+                            signal,
+                            result.Sent,
+                            result.Message,
+                            cancellationToken);
 
-                _logger.LogInformation(
-                    "FOREX signal DB saved. Id: {Id} | Symbol: {Symbol} | Direction: {Direction} | Confidence: {Confidence}",
-                    savedSignalId,
-                    signal.Symbol,
-                    signal.Direction,
-                    signal.Confidence);
-
-                _logger.LogInformation(
-                    "FOREX | Symbol: {Symbol} | Bias: {Bias} | Direction: {Direction} | Sent: {Sent} | Sebeb: {Note} | Message: {Message}",
-                    signal.Symbol,
-                    signal.Bias,
-                    signal.Direction,
-                    result.Sent,
-                    signal.BiasNote,
-                    result.Message);
+                        _logger.LogInformation(
+                            "FOREX {Id} | {Strategy} {Symbol} {Direction} | Sent: {Sent} | {Message}",
+                            savedSignalId, signal.StrategyName, signal.Symbol, signal.Direction,
+                            result.Sent, result.Message);
+                    }
+                    catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                    {
+                        _logger.LogError(ex, "Signal processing failed for {Symbol} {Strategy}",
+                            symbol, signal.StrategyName);
+                    }
+                }
 
                 // TwelveData limiti: 8 sorğu/dəqiqə. Hər cüt bir neçə sorğu edir.
                 // 429-un qarşısını almaq üçün cütlər arası kifayət qədər fasilə.

@@ -4,6 +4,7 @@ namespace PocketSignal.Api.Models.Binary;
 
 public class SmartTradeSignal
 {
+    public string StrategyName { get; set; } = string.Empty;
     public string Symbol { get; set; } = string.Empty;
 
     // LONG, SHORT, WAIT

@@ -643,6 +643,34 @@ public class AdminController : ControllerBase
 
     <div class="grid">
         <div class="card">
+            <h2>Strategiyalar</h2>
+            <label class="enabled-row">
+                <input type="checkbox" id="bahaliEnabled" {{(settings.BahaliEnabled ? "checked" : "")}} />
+                Bahalı həyat
+            </label>
+            <label class="enabled-row">
+                <input type="checkbox" id="buludEnabled" {{(settings.BuludEnabled ? "checked" : "")}} />
+                Bulud
+            </label>
+        </div>
+        <div class="card" style="min-width:0">
+            <h2>Forex backtest</h2>
+            <label>Simvol <input id="testSymbol" value="XAU/USD" size="10" /></label>
+            <label>İnterval <select id="testInterval">
+                <option>1min</option><option>5min</option><option>15min</option>
+                <option selected>30min</option><option>1h</option><option>4h</option><option>1day</option>
+            </select></label>
+            <select class="select-control" id="backtestStrategy" aria-label="Backtest strategiyası">
+                <option value="bahali">Bahalı həyat</option>
+                <option value="bulud">Bulud</option>
+            </select>
+            <button type="button" id="runBacktest">Backtest başlat</button>
+            <pre id="backtestResult" aria-live="polite" style="overflow:auto;max-height:360px"></pre>
+        </div>
+    </div>
+
+    <div class="grid">
+        <div class="card">
             <h2>Binary Bot</h2>
 
             <label class="enabled-row">
@@ -651,10 +679,11 @@ public class AdminController : ControllerBase
             </label>
 
             <p class="hint" style="margin-top:12px;">Signal timeframe (analiz + interval):</p>
-            <div class="timeframe-row" style="display:flex; gap:16px; margin-bottom:12px;">
+            <div class="timeframe-row" style="display:flex; flex-wrap:wrap; gap:16px; margin-bottom:12px;">
                 <label><input type="radio" name="binaryTimeframe" value="1min" {{btf1Checked}} /> 1M (15 dəq siqnal)</label>
                 <label><input type="radio" name="binaryTimeframe" value="5min" {{btf5Checked}} /> 5M (30 dəq siqnal)</label>
                 <label><input type="radio" name="binaryTimeframe" value="15min" {{btf15Checked}} /> 15M (30 dəq siqnal)</label>
+                <label><input type="radio" name="binaryTimeframe" value="30min" {{(settings.BinaryTimeframe == "30min" ? "checked" : "")}} /> 30M</label>
             </div>
 
             <div class="symbols">
@@ -675,10 +704,11 @@ public class AdminController : ControllerBase
             </p>
 
             <p class="hint" style="margin-top:12px;">Signal timeframe (analiz + interval):</p>
-            <div class="timeframe-row" style="display:flex; gap:16px; margin-bottom:12px;">
+            <div class="timeframe-row" style="display:flex; flex-wrap:wrap; gap:16px; margin-bottom:12px;">
                 <label><input type="radio" name="forexTimeframe" value="1min" {{tf1Checked}} /> 1M (15 dəq siqnal)</label>
                 <label><input type="radio" name="forexTimeframe" value="5min" {{tf5Checked}} /> 5M (30 dəq siqnal)</label>
                 <label><input type="radio" name="forexTimeframe" value="15min" {{tf15Checked}} /> 15M (30 dəq siqnal)</label>
+                <label><input type="radio" name="forexTimeframe" value="30min" {{(settings.ForexTimeframe == "30min" ? "checked" : "")}} /> 30M</label>
             </div>
 
             <div class="symbols">
@@ -911,6 +941,36 @@ public class AdminController : ControllerBase
 </div>
 
 <script>
+document.getElementById("runBacktest").addEventListener("click", async function () {
+    const strategy = document.getElementById("backtestStrategy");
+    const output = document.getElementById("backtestResult");
+    this.disabled = strategy.disabled = true;
+    output.textContent = "Hesablanır…";
+    try {
+        const query = new URLSearchParams({
+            strategy: strategy.value,
+            symbol: document.getElementById("testSymbol").value.trim(),
+            timeframe: document.getElementById("testInterval").value
+        });
+        const response = await fetch("/api/backtest/forex?" + query);
+        const result = await response.json();
+        output.textContent = response.ok ? [
+            strategy.selectedOptions[0].text + " · " + result.symbol + " · " + result.timeframe,
+            result.fromUtc.slice(0,10) + " – " + result.toUtc.slice(0,10),
+            "Əməliyyat sayı  " + result.totalTrades,
+            "Qələbə  " + result.wins + "   Məğlubiyyət  " + result.losses,
+            "Uğur faizi  " + result.winRatePercent.toFixed(2) + "%",
+            "Nəticə  " + result.totalR.toFixed(2) + " R",
+            "Maksimum geriləmə  " + result.maxDrawdownR.toFixed(2) + " R",
+            "Son əməliyyatlar", JSON.stringify(result.sampleTrades, null, 2)
+        ].join("\n") : result.error || JSON.stringify(result);
+    } catch (error) {
+        output.textContent = "Backtest xətası — " + error.message;
+    } finally {
+        this.disabled = strategy.disabled = false;
+    }
+});
+
 async function saveSettings() {
     const binaryEnabledElement = document.getElementById("binaryEnabled");
     const forexEnabledElement = document.getElementById("forexEnabled");
@@ -966,6 +1026,8 @@ async function saveSettings() {
             "Content-Type": "application/json"
         },
         body: JSON.stringify({
+            bahaliEnabled: document.getElementById("bahaliEnabled").checked,
+            buludEnabled: document.getElementById("buludEnabled").checked,
             binaryEnabled,
             binaryActiveSymbol,
             binaryActiveSymbols,

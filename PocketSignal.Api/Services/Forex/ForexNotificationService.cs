@@ -6,17 +6,8 @@ using PocketSignal.Api.Services.Telegram;
 
 namespace PocketSignal.Api.Services.Forex;
 
-/// <summary>
-/// CASSANDRA notification — bias əsaslı (Entry/SL/TP DEYİL).
-/// Şəkil + Cassandra mətni Telegram-a göndərir.
-/// Eyni bias təkrar göndərilməsin deyə cooldown var.
-/// </summary>
 public class ForexNotificationService : IForexNotificationService
 {
-    // Eyni bias üçün cooldown — 30 dəqiqədə bir siqnal verildiyi üçün
-    // eyni bias təkrarı çox tez göndərilməsin.
-    private static readonly TimeSpan SameBiasCooldown = TimeSpan.FromMinutes(25);
-
     private readonly ITelegramService _telegramService;
     private readonly IForexChartImageService _chartImageService;
     private readonly IMemoryCache _cache;
@@ -41,54 +32,15 @@ public class ForexNotificationService : IForexNotificationService
         ForexTradeSignal signal,
         CancellationToken cancellationToken = default)
     {
-        // Yalnız SELL/BUY bias göndərilir.
-        if (signal.Bias != "SELL" && signal.Bias != "BUY")
-        {
-            return (false, "Cassandra bias NEUTRAL/WAIT — Telegram-a göndərilmədi.");
-        }
+        if (signal.Direction is not ("LONG" or "SHORT") ||
+            signal.EntryPrice <= 0 || signal.StopLoss <= 0 || signal.TakeProfit1 <= 0)
+            return (false, "Aktiv Forex siqnalı yoxdur.");
 
-        // Ən azı bir zona olmalıdır.
-        var hasZones = signal.Bias == "SELL"
-            ? signal.SellZones.Count > 0
-            : signal.BuyZones.Count > 0;
+        var cacheKey = $"forex:{signal.Symbol}:{signal.Timeframe}:{signal.StrategyName}";
+        if (_cache.TryGetValue<string>(cacheKey, out var previous) && previous == signal.Direction)
+            return (false, $"{signal.StrategyName} üçün cooldown aktivdir.");
 
-        if (!hasZones)
-        {
-            return (false, "Cassandra: zona tapılmadı — Telegram-a göndərilmədi.");
-        }
-
-        // ===== BIAS DƏYİŞİMİ (şah qırıldı) yoxlaması =====
-        // Əvvəlki bias-i yadda saxlayırıq. Dəyişibsə xüsusi bildiriş,
-        // və cooldown-a baxmadan göndəririk (vacib hadisədir).
-        var lastBiasKey = $"cassandra:last-bias:{signal.Symbol}";
-        var biasChanged = false;
-        if (_cache.TryGetValue<string>(lastBiasKey, out var previousBias) &&
-            !string.IsNullOrEmpty(previousBias) &&
-            previousBias != signal.Bias)
-        {
-            biasChanged = true;
-            _logger.LogInformation(
-                "Cassandra bias dəyişdi: {Prev} → {New} (şah qırıldı).",
-                previousBias, signal.Bias);
-        }
-
-        // Eyni bias cooldown-u (bias dəyişibsə cooldown-u keç).
-        var biasKey = $"cassandra:bias:{signal.Symbol}:{signal.Bias}";
-        if (!biasChanged && _cache.TryGetValue(biasKey, out _))
-        {
-            return (false, $"Cassandra {signal.Bias} bias üçün {SameBiasCooldown.TotalMinutes:0} dəqiqəlik cooldown aktivdir.");
-        }
-
-        // Mətn (Cassandra formatı) — bias dəyişibsə başda xəbərdarlıq.
-        var message = BuildCassandraMessage(signal, biasChanged, previousBias);
-
-        // Yeni bias-i yadda saxla (24 saat).
-        _cache.Set(lastBiasKey, signal.Bias, new MemoryCacheEntryOptions
-        {
-            AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(24)
-        });
-
-        // Şəkil.
+        var message = ForexMessageFormatter.Format(signal);
         var chartImagePath = await TryCreateChartImageAsync(signal, cancellationToken);
 
         var sentAsPhoto = false;
@@ -100,9 +52,9 @@ public class ForexNotificationService : IForexNotificationService
                 await _telegramService.SendPhotoAsync(chartImagePath, message, cancellationToken);
                 sentAsPhoto = true;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
-                _logger.LogWarning(ex, "Cassandra şəkil Telegram-a göndərilmədi. Text fallback istifadə olunacaq.");
+                _logger.LogWarning(ex, "Forex şəkil Telegram-a göndərilmədi. Text fallback istifadə olunacaq.");
             }
         }
 
@@ -111,38 +63,8 @@ public class ForexNotificationService : IForexNotificationService
             await _telegramService.SendMessageAsync(message, cancellationToken);
         }
 
-        // Cooldown saxla.
-        _cache.Set(biasKey, true, new MemoryCacheEntryOptions
-        {
-            AbsoluteExpirationRelativeToNow = SameBiasCooldown
-        });
-
-        var telegramMessage = sentAsPhoto
-            ? "Cassandra siqnalı şəkil ilə göndərildi."
-            : "Cassandra siqnalı text kimi göndərildi. Şəkil yaradılmadı.";
-
-        return (true, telegramMessage);
-    }
-
-    private static string BuildCassandraMessage(
-        ForexTradeSignal signal,
-        bool biasChanged,
-        string? previousBias)
-    {
-        var icon = signal.Bias == "SELL" ? "🔴" : "🟢";
-
-        var changeBanner = biasChanged
-            ? $"⚡ BIAS DƏYİŞDİ: {previousBias} → {signal.Bias} (şah qırıldı!)\n\n"
-            : string.Empty;
-
-        var header = $"🏷️ Bias: {signal.Bias}\n\n";
-
-        // BiasNote strategiyada hazırlanıb — Cassandra formatı.
-        var body = string.IsNullOrWhiteSpace(signal.BiasNote)
-            ? signal.Message
-            : signal.BiasNote;
-
-        return $"{icon} {signal.Symbol} | Bias: {signal.Bias}\n\n{changeBanner}{body}";
+        _cache.Set(cacheKey, signal.Direction, TimeSpan.FromMinutes(25));
+        return (true, $"{signal.StrategyName} siqnalı göndərildi.");
     }
 
     private async Task<string?> TryCreateChartImageAsync(
@@ -153,9 +75,9 @@ public class ForexNotificationService : IForexNotificationService
         {
             return await _chartImageService.GenerateSignalChartAsync(signal, cancellationToken);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            _logger.LogWarning(ex, "Cassandra şəkil yaradılmadı. Signal yenə text kimi göndəriləcək.");
+            _logger.LogWarning(ex, "Forex şəkil yaradılmadı. Signal yenə text kimi göndəriləcək.");
             return null;
         }
     }
