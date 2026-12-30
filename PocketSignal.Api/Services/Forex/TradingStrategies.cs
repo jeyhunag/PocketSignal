@@ -10,7 +10,7 @@ public static class TradingStrategies
     {
         var name = strategy switch
         {
-            "bahali" => "Bahalı həyat v2",
+            "bahali" => "Bahalı həyat v3",
             "bulud" => "Bulud",
             _ => throw new ArgumentException("Naməlum strategiya", nameof(strategy))
         };
@@ -109,6 +109,11 @@ public static class TradingStrategies
         if (atr <= 0 || last.High - last.Low > 2.5m * atr)
             return default;
 
+        // Reject bars that faded back into their range or gapped beyond the setup.
+        var rejection = side == 1 ? last.High - last.Close : last.Close - last.Low;
+        if (rejection > (last.High - last.Low) * 0.4m || Math.Abs(last.Open - first.Close) > atr)
+            return default;
+
         var level = Range(bars, bars.Count - 3, 20);
         decimal boundary = side == 1 ? level.High : level.Low;
         decimal wick = side == 1 ? first.High : first.Low;
@@ -126,6 +131,9 @@ public static class TradingStrategies
 
         var medium = Ema(bars, 100);
         var slow = Ema(bars, 200);
+        // Avoid chasing a breakout far from its base in a single impulse.
+        if (!pullback && side * (last.Close - boundary) > 1.8m * atr)
+            return default;
         var score = 20;
         if (side * (fast - medium) > 0 && side * (medium - slow) > 0)
             score += 15;
@@ -136,8 +144,10 @@ public static class TradingStrategies
         // Compare completed hourly closes only. Use native bars for H1 and above.
         var closes = bars.GroupBy(b => b.Time.Ticks / TimeSpan.TicksPerHour)
             .SkipLast(1).TakeLast(10).Select(group => group.Last().Close).ToArray();
-        if (closes.Length == 10 && side * (closes[^1] - closes[0]) > 0)
-            score += 15;
+        bool trendAligned = closes.Length == 10 && side * (closes[^1] - closes[0]) > 0;
+        if (!trendAligned && side * (fast - slow) <= 0)
+            return default;
+        if (trendAligned) score += 15;
         for (int i = bars.Count - 2; i >= bars.Count - 9; i--)
         {
             var range = Range(bars, i, 14);

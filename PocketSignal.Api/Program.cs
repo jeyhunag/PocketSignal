@@ -33,6 +33,7 @@ builder.Services.AddControllers();
 builder.Services.AddHttpClient();
 
 builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<TwelveDataQuota>();
 
 builder.Services.AddDbContext<PocketSignalDbContext>(options =>
 {
@@ -43,7 +44,7 @@ builder.Services.AddDbContext<PocketSignalDbContext>(options =>
 builder.Services.AddHttpClient<IMarketDataService, TwelveDataMarketDataService>(client =>
 {
     client.BaseAddress = new Uri("https://api.twelvedata.com/");
-});
+}).RemoveAllLoggers();
 
 // Admin runtime settings
 builder.Services.AddSingleton<IAdminRuntimeSettingsService, AdminRuntimeSettingsService>();
@@ -99,5 +100,6 @@ app.UseStaticFiles();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapGet("/api/quota", (TwelveDataQuota quota) => quota.Status());
 
 app.Run();

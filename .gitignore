@@ -361,3 +361,5 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+PocketSignal.Api/twelvedata-quota.json*
+PocketSignal.Api/bahali-paper.json*

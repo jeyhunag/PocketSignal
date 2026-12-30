@@ -259,6 +259,7 @@ public class AdminRuntimeSettingsService : IAdminRuntimeSettingsService
             "AUD/CAD",
 
             "BTC/USD",
+            "JPY/USD",
             "ETH/USD",
             "XAU/USD",
             "USOIL"

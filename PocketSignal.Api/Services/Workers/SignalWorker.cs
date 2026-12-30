@@ -93,7 +93,8 @@ public class SignalWorker : BackgroundService
             ? "15min"
             : settings.BinaryTimeframe;
 
-        foreach (var symbol in symbols)
+        var quota = scope.ServiceProvider.GetRequiredService<TwelveDataQuota>();
+        foreach (var symbol in ScanSchedule.Batch(symbols, binaryTimeframe, quota.KeyCount, settings.ForexEnabled))
         {
             if (cancellationToken.IsCancellationRequested)
                 break;

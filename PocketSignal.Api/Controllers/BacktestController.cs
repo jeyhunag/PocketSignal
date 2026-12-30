@@ -1,4 +1,5 @@
 ﻿using Microsoft.AspNetCore.Mvc;
+using PocketSignal.Api.Models;
 using PocketSignal.Api.Models.Common;
 using PocketSignal.Api.Services.Backtest;
 using PocketSignal.Api.Services.MarketData;
@@ -71,6 +72,53 @@ public class BacktestController : ControllerBase
         }
     }
 
+    [HttpGet("portfolio")]
+    public async Task<IActionResult> Portfolio(
+        [FromQuery] string symbols = "BTC/USD,EUR/USD",
+        [FromQuery] string timeframe = "5min",
+        [FromQuery, System.ComponentModel.DataAnnotations.Range(60, 90)] int minimumScore = 70,
+        [FromQuery] int bars = 3000,
+        [FromQuery] decimal cost = 0.20m,
+        CancellationToken cancellationToken = default)
+    {
+        var names = symbols.ToUpperInvariant()
+            .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Distinct(StringComparer.Ordinal).ToArray();
+        timeframe = timeframe.Trim().ToLowerInvariant();
+        var interval = ParseInterval(timeframe);
+        if (names.Length == 0 || interval == TimeSpan.Zero || interval > TimeSpan.FromHours(4)
+            || bars is < 301 or > 5000 || cost < 0)
+            return BadRequest(new { error = "Simvolları, intervalı (maks. 4h), şam sayını (301–5000) və xərci yoxlayın." });
+
+        var cutoff = DateTime.UtcNow;
+        var series = new Dictionary<string, List<Candle>>(StringComparer.Ordinal);
+        using (MarketDataApiGroupContext.Use("Forex"))
+        {
+            foreach (var symbol in names)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var data = await _marketData.GetCandlesAsync(symbol, timeframe, bars, cancellationToken);
+                if (data?.Values == null || data.Status == "error")
+                    return StatusCode(502, new { symbol, error = "Tarixi məlumat alınmadı." });
+
+                var closed = StrategyCandles.ClosedCandles(data.Values, symbol, interval, cutoff);
+                if (closed.Count <= StrategyCandles.Count)
+                    return BadRequest(new { symbol, error = "Backtest üçün ən azı 301 bağlanmış şam lazımdır." });
+                series.Add(symbol, closed);
+            }
+        }
+
+        var start = series.Values.Max(rows => rows[StrategyCandles.Count].Time);
+        return Ok(PortfolioBacktest.Run(series, interval, minimumScore, cost, start, cancellationToken));
+    }
+
+    private static TimeSpan ParseInterval(string timeframe) => TimeSpan.FromMinutes(timeframe switch
+    {
+        "1min" => 1, "5min" => 5, "15min" => 15, "30min" => 30,
+        "45min" => 45, "1h" => 60, "2h" => 120, "4h" => 240,
+        "8h" => 480, "1day" => 1440, _ => 0
+    });
+
     [HttpGet("forex")]
     public async Task<IActionResult> Forex(
         [FromQuery] string strategy = "bahali",
@@ -86,13 +134,8 @@ public class BacktestController : ControllerBase
         if (strategy is not ("bahali" or "bulud"))
             return BadRequest(new { error = "Strategiya bahali və ya bulud olmalıdır." });
 
-        var minutes = timeframe switch
-        {
-            "1min" => 1, "5min" => 5, "15min" => 15, "30min" => 30,
-            "45min" => 45, "1h" => 60, "2h" => 120, "4h" => 240,
-            "8h" => 480, "1day" => 1440, _ => 0
-        };
-        if (minutes == 0 || symbol.Length == 0 || bars is < 301 or > 5000)
+        var interval = ParseInterval(timeframe);
+        if (interval == TimeSpan.Zero || symbol.Length == 0 || bars is < 301 or > 5000)
             return BadRequest(new { error = "Simvol, interval və şam sayını (301–5000) yoxlayın." });
 
         var cutoff = DateTime.UtcNow;
@@ -105,7 +148,6 @@ public class BacktestController : ControllerBase
         if (data?.Values == null || data.Status == "error")
             return StatusCode(502, new { error = "Tarixi məlumat alınmadı." });
 
-        var interval = TimeSpan.FromMinutes(minutes);
         var candles = ForexBacktestEngine.ClosedCandles(data.Values, symbol, interval, cutoff);
         if (candles.Count <= StrategyCandles.Count)
             return BadRequest(new { error = "Backtest üçün ən azı 301 bağlanmış şam lazımdır." });

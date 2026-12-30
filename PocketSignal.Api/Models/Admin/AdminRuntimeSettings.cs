@@ -71,6 +71,7 @@ public class AdminRuntimeSettings
         "CAD/JPY",
         "AUD/CAD",
         "BTC/USD",
+        "JPY/USD",
         "ETH/USD",
         "XAU/USD",
         "USOIL"

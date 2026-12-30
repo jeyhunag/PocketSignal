@@ -1,4 +1,5 @@
 ﻿using PocketSignal.Api.Models.Admin;
+using PocketSignal.Api.Models.Forex;
 using PocketSignal.Api.Services.Admin;
 using PocketSignal.Api.Services.Forex;
 using PocketSignal.Api.Services.MarketData;
@@ -88,66 +89,70 @@ public class ForexWorker : BackgroundService
             ? "15min"
             : settings.ForexTimeframe;
 
-        foreach (var symbol in symbols)
-        {
-            if (cancellationToken.IsCancellationRequested)
-                break;
+        var market = scope.ServiceProvider.GetRequiredService<IMarketDataService>();
+        var quota = scope.ServiceProvider.GetRequiredService<TwelveDataQuota>();
+        var environment = scope.ServiceProvider.GetRequiredService<IWebHostEnvironment>();
+        var path = Path.Combine(environment.ContentRootPath, "bahali-paper.json");
+        var portfolio = PaperPortfolio.Load(path);
+        var cost = Math.Max(0m, _configuration.GetValue("Portfolio:CostUsd", 0.20m));
+        if (portfolio.Open != null)
+            await portfolio.UpdateAsync(market, path, cancellationToken);
+        if (!settings.BuludEnabled && (!settings.BahaliEnabled || portfolio.Open != null ||
+            !portfolio.Risk.CanEnter(DateTime.UtcNow)))
+            return;
 
+        var candidates = new List<ForexTradeSignal>();
+        foreach (var symbol in ScanSchedule.Batch(symbols, timeframe, quota.KeyCount, settings.BinaryEnabled))
+        {
             try
             {
-                var signals = await forexSignalService.AnalyzeAllAsync(
-                    symbol,
-                    timeframe,
-                    cancellationToken);
-
+                var signals = await forexSignalService.AnalyzeAllAsync(symbol, timeframe, cancellationToken);
                 foreach (var signal in signals)
                 {
-                    var key = $"{symbol}:{timeframe}:{signal.StrategyName}:{settings.BahaliScore}";
-                    if (signal.BarTime != default && _processed.GetValueOrDefault(key) == signal.BarTime)
-                        continue;
-                    cancellationToken.ThrowIfCancellationRequested();
-                    try
+                    if (signal.BarTime == default)
+                        _logger.LogWarning("{Symbol}: {Reason}", symbol, signal.Message);
+                    if (signal.Direction is not ("LONG" or "SHORT")) continue;
+                    if (signal.StrategyName == "Bulud")
+                        await Publish(signal);
+                    else
                     {
-                        var result = await forexNotificationService.NotifyIfValidSignalAsync(
-                            signal,
-                            cancellationToken);
-
-                        var savedSignalId = await forexSignalDatabaseService.SaveSignalAsync(
-                            signal,
-                            result.Sent,
-                            result.Message,
-                            cancellationToken);
-                        _processed[key] = signal.BarTime;
-
-                        _logger.LogInformation(
-                            "FOREX {Id} | {Strategy} {Symbol} {Direction} | Sent: {Sent} | {Message}",
-                            savedSignalId, signal.StrategyName, signal.Symbol, signal.Direction,
-                            result.Sent, result.Message);
-                    }
-                    catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-                    {
-                        _logger.LogError(ex, "Signal processing failed for {Symbol} {Strategy}",
-                            symbol, signal.StrategyName);
+                        // Optional broker estimate in price units, e.g. 0.00010 for EUR/USD.
+                        var spread = _configuration.GetValue<decimal>(
+                            $"Portfolio:Spread:{symbol.Replace('/', '_')}");
+                        if (spread <= 0.15m * Math.Abs(signal.EntryPrice - signal.StopLoss))
+                            candidates.Add(signal);
                     }
                 }
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "Forex analysis failed for {Symbol}", symbol);
+            }
+        }
 
-                // TwelveData limiti: 8 sorğu/dəqiqə. Hər cüt bir neçə sorğu edir.
-                // 429-un qarşısını almaq üçün cütlər arası kifayət qədər fasilə.
-                await Task.Delay(
-                    TimeSpan.FromSeconds(8),
-                    cancellationToken);
-            }
-            catch (OperationCanceledException)
+        var selected = portfolio.Choose(candidates, cost);
+        if (selected != null)
+        {
+            selected.Reasons.Add($"Demo risk: {portfolio.Risk.RiskAmount:F2} USD");
+            await Publish(selected);
+        }
+
+        async Task Publish(ForexTradeSignal signal)
+        {
+            var key = $"{signal.Symbol}:{timeframe}:{signal.StrategyName}";
+            if (_processed.GetValueOrDefault(key) == signal.BarTime) return;
+            var result = await forexNotificationService.NotifyIfValidSignalAsync(signal, cancellationToken);
+            if (result.Sent && signal.StrategyName != "Bulud")
             {
-                throw;
+                portfolio.Open = signal;
+                portfolio.LastEntryUtc = signal.BarTime.AddMinutes(ScanSchedule.Minutes(timeframe));
+                portfolio.Cost = cost;
+                portfolio.Save(path);
             }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(
-                    ex,
-                    "Forex symbol analizinde xeta oldu. Symbol: {Symbol}",
-                    symbol);
-            }
+            _processed[key] = signal.BarTime;
+            await forexSignalDatabaseService.SaveSignalAsync(signal, result.Sent, result.Message, cancellationToken);
+            _logger.LogInformation("FOREX {Strategy} {Symbol} {Direction}: {Message}",
+                signal.StrategyName, signal.Symbol, signal.Direction, result.Message);
         }
     }
 

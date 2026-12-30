@@ -622,6 +622,31 @@ public class AdminController : ControllerBase
             font-size: 19px;
         }
 
+        .portfolio-grid {
+            margin-top: 20px;
+        }
+
+        .portfolio-grid .card {
+            min-width: 0;
+        }
+
+        .portfolio-grid pre {
+            overflow: auto;
+            max-height: 360px;
+        }
+
+        .portfolio-fields {
+            margin: 16px 0;
+            line-height: 1.45;
+        }
+
+        .portfolio-fields input, .portfolio-fields select {
+            display: block;
+            box-sizing: border-box;
+            width: 100%;
+            margin: 4px 0;
+        }
+
         @media (max-width: 850px) {
             .grid {
                 grid-template-columns: 1fr;
@@ -646,7 +671,7 @@ public class AdminController : ControllerBase
             <h2>Strategiyalar</h2>
             <label class="enabled-row">
                 <input type="checkbox" id="bahaliEnabled" {{(settings.BahaliEnabled ? "checked" : "")}} />
-                Bahalı həyat v2
+                Bahalı həyat v3
             </label>
             <label>Minimum bal (60–90)
                 <input id="bahaliScore" type="number" min="60" max="90" value="{{settings.BahaliScore}}" />
@@ -664,7 +689,7 @@ public class AdminController : ControllerBase
                 <option selected>30min</option><option>1h</option><option>4h</option><option>1day</option>
             </select></label>
             <select class="select-control" id="backtestStrategy" aria-label="Backtest strategiyası">
-                <option value="bahali">Bahalı həyat v2</option>
+                <option value="bahali">Bahalı həyat v3</option>
                 <option value="bulud">Bulud</option>
             </select>
             <button type="button" id="runBacktest">Backtest başlat</button>
@@ -837,6 +862,52 @@ public class AdminController : ControllerBase
         <span id="saveResult" class="muted"></span>
     </div>
 
+    <div class="grid portfolio-grid">
+        <form class="card" id="portfolioForm">
+            <h2>Forex portfelinin tarixi sınağı</h2>
+            <p class="hint">$300 virtual balans · bir açıq mövqe · 1:500 · maksimum $15 marja. Risk balansın 2%-i ilə $5-dan kiçik olanıdır. Gündəlik zərər həddi 6%, ardıcıl üç zərərdən sonra fasilə 2 saatdır.</p>
+            <div class="symbols">
+                <label class="symbol-option"><input type="checkbox" name="symbols" value="BTC/USD" checked />BTC/USD</label>
+                <label class="symbol-option"><input type="checkbox" name="symbols" value="EUR/USD" checked />EUR/USD</label>
+                <label class="symbol-option"><input type="checkbox" name="symbols" value="ETH/USD" />ETH/USD</label>
+                <label class="symbol-option"><input type="checkbox" name="symbols" value="EUR/JPY" />EUR/JPY</label>
+                <label class="symbol-option"><input type="checkbox" name="symbols" value="GBP/USD" />GBP/USD</label>
+                <label class="symbol-option"><input type="checkbox" name="symbols" value="XAU/USD" />XAU/USD</label>
+                <label class="symbol-option"><input type="checkbox" name="symbols" value="USOIL" />USOIL</label>
+                <label class="symbol-option"><input type="checkbox" name="symbols" value="JPY/USD" />JPY/USD</label>
+            </div>
+            <div class="symbols portfolio-fields">
+                <label>İnterval
+                    <select class="select-control" name="timeframe">
+                        <option>1min</option><option selected>5min</option><option>15min</option>
+                        <option>30min</option><option>1h</option><option>4h</option>
+                    </select>
+                    <small class="muted">Hər şamın əhatə etdiyi müddətdir. 5min beş dəqiqə deməkdir.</small>
+                </label>
+                <label>Minimum bal
+                    <input class="input-control" name="minimumScore" type="number" min="60" max="90" value="70" required />
+                    <small class="muted">Balı bu həddən aşağı olan siqnallar sınağa daxil edilmir.</small>
+                </label>
+                <label>Şam sayı
+                    <input class="input-control" name="bars" type="number" min="301" max="5000" value="3000" required />
+                    <small class="muted">Hər simvol üçün neçə tarixi şamın təhlil ediləcəyini göstərir.</small>
+                </label>
+                <label>Əməliyyat xərci
+                    <input class="input-control" name="cost" type="number" min="0" step="any" value="0.20" required />
+                    <small class="muted">Hər əməliyyatın nəticəsindən çıxılan təxmini xərcdir.</small>
+                </label>
+            </div>
+            <button type="submit">Portfel sınağını başlat</button>
+            <pre id="portfolioResult" aria-live="polite"></pre>
+        </form>
+        <div class="card">
+            <h2>Canlı API kvotası</h2>
+            <p class="hint">PocketSignal-ın yerli sayğacları hər 30 saniyədən bir yenilənir. Gün UTC ilə sıfırlanır.</p>
+            <button type="button" id="refreshQuota" class="small-button">Kvotanı yenilə</button>
+            <pre id="quotaResult">Yüklənir…</pre>
+        </div>
+    </div>
+
     <div class="status">
         <h2>Qısa status</h2>
 
@@ -944,6 +1015,45 @@ public class AdminController : ControllerBase
 </div>
 
 <script>
+async function displayApiJson(url, output, button) {
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+        const response = await fetch(url, { cache: "no-store" });
+        if (!response.ok) {
+            const detail = await response.text();
+            throw new Error("HTTP " + response.status + " " + detail);
+        }
+        output.textContent = JSON.stringify(await response.json(), null, 2);
+    } catch (error) {
+        output.textContent = "Xəta — " + error.message;
+    } finally {
+        button.disabled = false;
+    }
+}
+
+const quotaButton = document.getElementById("refreshQuota");
+function refreshQuota() {
+    return displayApiJson("/api/quota", document.getElementById("quotaResult"), quotaButton);
+}
+quotaButton.addEventListener("click", refreshQuota);
+refreshQuota();
+setInterval(refreshQuota, 30000);
+
+document.getElementById("portfolioForm").addEventListener("submit", async function (event) {
+    event.preventDefault();
+    const output = document.getElementById("portfolioResult");
+    const query = new URLSearchParams(new FormData(this));
+    const symbols = query.getAll("symbols");
+    if (!symbols.length) {
+        output.textContent = "Ən azı bir simvol seçin.";
+        return;
+    }
+    query.set("symbols", symbols.join(","));
+    output.textContent = "Hesablanır…";
+    await displayApiJson("/api/backtest/portfolio?" + query, output, this.querySelector("button"));
+});
+
 document.getElementById("runBacktest").addEventListener("click", async function () {
     const strategy = document.getElementById("backtestStrategy");
     const output = document.getElementById("backtestResult");
