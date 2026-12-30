@@ -41,6 +41,7 @@ public sealed class BinarySignalService : ISmartSignalService
         return new SmartTradeSignal
         {
             StrategyName = signal.StrategyName,
+            BarTime = signal.BarTime,
             Symbol = signal.Symbol,
             Timeframe = signal.Timeframe,
             Direction = signal.Direction,

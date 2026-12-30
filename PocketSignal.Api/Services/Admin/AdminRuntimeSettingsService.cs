@@ -87,6 +87,7 @@ public class AdminRuntimeSettingsService : IAdminRuntimeSettingsService
 
             Normalize(settings);
 
+            settings.BahaliScore = Math.Clamp(request.BahaliScore, 60, 90);
             settings.BahaliEnabled = request.BahaliEnabled;
             settings.BuludEnabled = request.BuludEnabled;
             settings.BinaryEnabled = request.BinaryEnabled;
@@ -258,6 +259,7 @@ public class AdminRuntimeSettingsService : IAdminRuntimeSettingsService
             "AUD/CAD",
 
             "BTC/USD",
+            "JPY/USD",
             "ETH/USD",
             "XAU/USD",
             "USOIL"

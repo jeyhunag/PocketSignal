@@ -7,6 +7,7 @@ namespace PocketSignal.Api.Services.Workers;
 
 public class SignalWorker : BackgroundService
 {
+    private readonly Dictionary<string, DateTime> _processed = new();
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IConfiguration _configuration;
     private readonly IAdminRuntimeSettingsService _adminSettingsService;
@@ -42,15 +43,9 @@ public class SignalWorker : BackgroundService
                 _logger.LogError(ex, "SignalWorker xetasi bas verdi.");
             }
 
-            // İnterval binary timeframe-ə görə: M1 → 15 dəqiqə, M5/M15 → 30 dəqiqə.
-            var settingsForInterval = await _adminSettingsService.GetAsync(stoppingToken);
-            var btf = string.IsNullOrWhiteSpace(settingsForInterval.BinaryTimeframe)
-                ? "15min"
-                : settingsForInterval.BinaryTimeframe;
-
-            var intervalSeconds = btf == "1min" ? 900 : 1800;
-
-            await Task.Delay(TimeSpan.FromSeconds(intervalSeconds), stoppingToken);
+            var now = DateTime.UtcNow;
+            var nextMinute = now.AddMinutes(1).AddSeconds(-now.Second);
+            await Task.Delay(nextMinute - now, stoppingToken);
         }
     }
 
@@ -98,7 +93,8 @@ public class SignalWorker : BackgroundService
             ? "15min"
             : settings.BinaryTimeframe;
 
-        foreach (var symbol in symbols)
+        var quota = scope.ServiceProvider.GetRequiredService<TwelveDataQuota>();
+        foreach (var symbol in ScanSchedule.Batch(symbols, binaryTimeframe, quota.KeyCount, settings.ForexEnabled))
         {
             if (cancellationToken.IsCancellationRequested)
                 break;
@@ -112,12 +108,16 @@ public class SignalWorker : BackgroundService
 
                 foreach (var signal in signals)
                 {
+                    var key = $"{symbol}:{binaryTimeframe}:{signal.StrategyName}:{settings.BahaliScore}";
+                    if (signal.BarTime != default && _processed.GetValueOrDefault(key) == signal.BarTime)
+                        continue;
                     cancellationToken.ThrowIfCancellationRequested();
                     try
                     {
                         var result = await notificationService.NotifyIfValidSignalAsync(
                             signal,
                             cancellationToken);
+                        _processed[key] = signal.BarTime;
 
                         dailyStatsService.RecordCheck(
                             signal,

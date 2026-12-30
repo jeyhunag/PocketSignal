@@ -39,7 +39,7 @@ public class SignalNotificationService : ISignalNotificationService
             return (false, "Binary direction LONG/SHORT deyil, Telegram-a gonderilmedi.");
         }
 
-        var cacheKey = $"binary:{Normalize(signal.Symbol)}:{signal.Timeframe}:{signal.StrategyName}";
+        var cacheKey = $"binary:{Normalize(signal.Symbol)}:{signal.Timeframe}:{signal.StrategyName}:{signal.BarTime.Ticks}";
 
         if (_cache.TryGetValue(cacheKey, out _))
         {
@@ -82,7 +82,7 @@ public class SignalNotificationService : ISignalNotificationService
                 cancellationToken);
         }
 
-        var cooldownMinutes = Math.Max(1, signal.ExpiryMinutes);
+        var cooldownMinutes = 60;
 
         _cache.Set(
             cacheKey,

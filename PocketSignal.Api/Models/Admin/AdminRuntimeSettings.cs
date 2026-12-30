@@ -2,6 +2,7 @@
 
 public class AdminRuntimeSettings
 {
+    public int BahaliScore { get; set; } = 70;
     public bool BahaliEnabled { get; set; } = false;
     public bool BuludEnabled { get; set; } = false;
 
@@ -70,6 +71,7 @@ public class AdminRuntimeSettings
         "CAD/JPY",
         "AUD/CAD",
         "BTC/USD",
+        "JPY/USD",
         "ETH/USD",
         "XAU/USD",
         "USOIL"

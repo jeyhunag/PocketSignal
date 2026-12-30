@@ -38,7 +38,7 @@ public sealed class StrategySignalService : IForexSignalService
         List<ForexTradeSignal> Wait(string reason) => enabled.Select(name => new ForexTradeSignal
         {
             Symbol = symbol, Timeframe = timeframe,
-            StrategyName = name == "bahali" ? "Bahalı həyat" : "Bulud",
+            StrategyName = name == "bahali" ? "Bahalı həyat v3" : "Bulud",
             Direction = "WAIT", Message = reason, Reasons = new List<string> { reason }
         }).ToList();
 
@@ -72,7 +72,8 @@ public sealed class StrategySignalService : IForexSignalService
         var signals = new List<ForexTradeSignal>();
         foreach (var name in enabled)
         {
-            var signal = TradingStrategies.Evaluate(name, symbol, timeframe, window);
+            var signal = TradingStrategies.Evaluate(name, symbol, timeframe, window, settings.BahaliScore);
+            signal.BarTime = last.Time;
             signals.Add(signal);
         }
         return signals;

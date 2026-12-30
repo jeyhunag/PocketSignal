@@ -36,7 +36,7 @@ public class ForexNotificationService : IForexNotificationService
             signal.EntryPrice <= 0 || signal.StopLoss <= 0 || signal.TakeProfit1 <= 0)
             return (false, "Aktiv Forex siqnalı yoxdur.");
 
-        var cacheKey = $"forex:{signal.Symbol}:{signal.Timeframe}:{signal.StrategyName}";
+        var cacheKey = $"forex:{signal.Symbol}:{signal.Timeframe}:{signal.StrategyName}:{signal.BarTime.Ticks}";
         if (_cache.TryGetValue<string>(cacheKey, out var previous) && previous == signal.Direction)
             return (false, $"{signal.StrategyName} üçün cooldown aktivdir.");
 
@@ -63,7 +63,7 @@ public class ForexNotificationService : IForexNotificationService
             await _telegramService.SendMessageAsync(message, cancellationToken);
         }
 
-        _cache.Set(cacheKey, signal.Direction, TimeSpan.FromMinutes(25));
+        _cache.Set(cacheKey, signal.Direction, TimeSpan.FromHours(2));
         return (true, $"{signal.StrategyName} siqnalı göndərildi.");
     }
 
