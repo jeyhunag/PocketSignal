@@ -646,7 +646,10 @@ public class AdminController : ControllerBase
             <h2>Strategiyalar</h2>
             <label class="enabled-row">
                 <input type="checkbox" id="bahaliEnabled" {{(settings.BahaliEnabled ? "checked" : "")}} />
-                Bahalı həyat
+                Bahalı həyat v2
+            </label>
+            <label>Minimum bal (60–90)
+                <input id="bahaliScore" type="number" min="60" max="90" value="{{settings.BahaliScore}}" />
             </label>
             <label class="enabled-row">
                 <input type="checkbox" id="buludEnabled" {{(settings.BuludEnabled ? "checked" : "")}} />
@@ -661,7 +664,7 @@ public class AdminController : ControllerBase
                 <option selected>30min</option><option>1h</option><option>4h</option><option>1day</option>
             </select></label>
             <select class="select-control" id="backtestStrategy" aria-label="Backtest strategiyası">
-                <option value="bahali">Bahalı həyat</option>
+                <option value="bahali">Bahalı həyat v2</option>
                 <option value="bulud">Bulud</option>
             </select>
             <button type="button" id="runBacktest">Backtest başlat</button>
@@ -680,9 +683,9 @@ public class AdminController : ControllerBase
 
             <p class="hint" style="margin-top:12px;">Signal timeframe (analiz + interval):</p>
             <div class="timeframe-row" style="display:flex; flex-wrap:wrap; gap:16px; margin-bottom:12px;">
-                <label><input type="radio" name="binaryTimeframe" value="1min" {{btf1Checked}} /> 1M (15 dəq siqnal)</label>
-                <label><input type="radio" name="binaryTimeframe" value="5min" {{btf5Checked}} /> 5M (30 dəq siqnal)</label>
-                <label><input type="radio" name="binaryTimeframe" value="15min" {{btf15Checked}} /> 15M (30 dəq siqnal)</label>
+                <label><input type="radio" name="binaryTimeframe" value="1min" {{btf1Checked}} /> 1M</label>
+                <label><input type="radio" name="binaryTimeframe" value="5min" {{btf5Checked}} /> 5M</label>
+                <label><input type="radio" name="binaryTimeframe" value="15min" {{btf15Checked}} /> 15M</label>
                 <label><input type="radio" name="binaryTimeframe" value="30min" {{(settings.BinaryTimeframe == "30min" ? "checked" : "")}} /> 30M</label>
             </div>
 
@@ -705,9 +708,9 @@ public class AdminController : ControllerBase
 
             <p class="hint" style="margin-top:12px;">Signal timeframe (analiz + interval):</p>
             <div class="timeframe-row" style="display:flex; flex-wrap:wrap; gap:16px; margin-bottom:12px;">
-                <label><input type="radio" name="forexTimeframe" value="1min" {{tf1Checked}} /> 1M (15 dəq siqnal)</label>
-                <label><input type="radio" name="forexTimeframe" value="5min" {{tf5Checked}} /> 5M (30 dəq siqnal)</label>
-                <label><input type="radio" name="forexTimeframe" value="15min" {{tf15Checked}} /> 15M (30 dəq siqnal)</label>
+                <label><input type="radio" name="forexTimeframe" value="1min" {{tf1Checked}} /> 1M</label>
+                <label><input type="radio" name="forexTimeframe" value="5min" {{tf5Checked}} /> 5M</label>
+                <label><input type="radio" name="forexTimeframe" value="15min" {{tf15Checked}} /> 15M</label>
                 <label><input type="radio" name="forexTimeframe" value="30min" {{(settings.ForexTimeframe == "30min" ? "checked" : "")}} /> 30M</label>
             </div>
 
@@ -949,6 +952,7 @@ document.getElementById("runBacktest").addEventListener("click", async function 
     try {
         const query = new URLSearchParams({
             strategy: strategy.value,
+            minimumScore: document.getElementById("bahaliScore").value,
             symbol: document.getElementById("testSymbol").value.trim(),
             timeframe: document.getElementById("testInterval").value
         });
@@ -1026,6 +1030,7 @@ async function saveSettings() {
             "Content-Type": "application/json"
         },
         body: JSON.stringify({
+            bahaliScore: Number(document.getElementById("bahaliScore").value),
             bahaliEnabled: document.getElementById("bahaliEnabled").checked,
             buludEnabled: document.getElementById("buludEnabled").checked,
             binaryEnabled,

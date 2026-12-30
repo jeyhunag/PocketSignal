@@ -12,7 +12,7 @@ public static class ForexBacktestEngine
         StrategyCandles.ClosedCandles(rows, symbol, interval, cutoffUtc);
 
     public static BacktestReport Run(string strategy, string symbol, string timeframe,
-        IReadOnlyList<Candle> candles, TimeSpan interval, CancellationToken cancellationToken)
+        IReadOnlyList<Candle> candles, TimeSpan interval, CancellationToken cancellationToken, int minimumScore = 70)
     {
         var report = new BacktestReport
         {
@@ -27,7 +27,7 @@ public static class ForexBacktestEngine
             if (position == null)
             {
                 var closed = StrategyCandles.Window(candles, i);
-                var signal = TradingStrategies.Evaluate(strategy, symbol, timeframe, closed);
+                var signal = TradingStrategies.Evaluate(strategy, symbol, timeframe, closed, minimumScore);
                 if (signal.Direction is not ("LONG" or "SHORT"))
                     continue;
 

@@ -7,6 +7,7 @@ namespace PocketSignal.Api.Services.Workers;
 
 public class ForexWorker : BackgroundService
 {
+    private readonly Dictionary<string, DateTime> _processed = new();
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IConfiguration _configuration;
     private readonly IAdminRuntimeSettingsService _adminSettingsService;
@@ -46,17 +47,9 @@ public class ForexWorker : BackgroundService
                 _logger.LogError(ex, "ForexWorker xetasi bas verdi.");
             }
 
-            // İnterval timeframe-ə görə: M1 → 15 dəqiqə, M5/M15 → 30 dəqiqə.
-            var settingsForInterval = await _adminSettingsService.GetAsync(stoppingToken);
-            var tf = string.IsNullOrWhiteSpace(settingsForInterval.ForexTimeframe)
-                ? "15min"
-                : settingsForInterval.ForexTimeframe;
-
-            var intervalSeconds = tf == "1min" ? 900 : 1800;
-
-            await Task.Delay(
-                TimeSpan.FromSeconds(intervalSeconds),
-                stoppingToken);
+            var now = DateTime.UtcNow;
+            var nextMinute = now.AddMinutes(1).AddSeconds(-now.Second);
+            await Task.Delay(nextMinute - now, stoppingToken);
         }
     }
 
@@ -109,6 +102,9 @@ public class ForexWorker : BackgroundService
 
                 foreach (var signal in signals)
                 {
+                    var key = $"{symbol}:{timeframe}:{signal.StrategyName}:{settings.BahaliScore}";
+                    if (signal.BarTime != default && _processed.GetValueOrDefault(key) == signal.BarTime)
+                        continue;
                     cancellationToken.ThrowIfCancellationRequested();
                     try
                     {
@@ -121,6 +117,7 @@ public class ForexWorker : BackgroundService
                             result.Sent,
                             result.Message,
                             cancellationToken);
+                        _processed[key] = signal.BarTime;
 
                         _logger.LogInformation(
                             "FOREX {Id} | {Strategy} {Symbol} {Direction} | Sent: {Sent} | {Message}",

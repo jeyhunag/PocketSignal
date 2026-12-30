@@ -29,8 +29,10 @@ public class TwelveDataMarketDataService : IMarketDataService
         var apiGroup = MarketDataApiGroupContext.Group;
         var normalizedSymbol = NormalizeSymbol(symbol);
 
+        var minutes = interval switch { "5min" => 5, "15min" => 15, "30min" => 30, _ => 1 };
+        var bucket = DateTime.UtcNow.Ticks / TimeSpan.FromMinutes(minutes).Ticks;
         var cacheKey =
-            $"twelvedata:{apiGroup}:{normalizedSymbol}:{interval}:{outputSize}";
+            $"twelvedata:{apiGroup}:{normalizedSymbol}:{interval}:{outputSize}:{bucket}";
 
         if (_cache.TryGetValue(cacheKey, out TwelveDataResponse? cachedResponse))
         {
