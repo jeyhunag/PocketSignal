@@ -23,6 +23,17 @@ public static class TradingStrategies
         if (candles.Count < (strategy == "bahali" ? 200 : 83))
             return signal;
 
+        int? hourlySide = null;
+        if (strategy == "bahali" && timeframe == "5min")
+        {
+            hourlySide = HourlyDirection(candles);
+            if (hourlySide == null)
+            {
+                signal.Message = "H1 trendi üçün 10 tam saat gözlənilir";
+                return signal;
+            }
+        }
+
         var first = candles[^2];
         var confirmation = candles[^1];
         var entry = confirmation.Close;
@@ -34,6 +45,9 @@ public static class TradingStrategies
         };
         foreach (var side in new[] { 1, -1 })
         {
+            if (hourlySide is 1 or -1 && hourlySide != side)
+                continue;
+
             var stop = side == 1 ? first.Low : first.High;
             var risk = side * (entry - stop);
             if (risk <= 0 || stop <= 0)
@@ -51,6 +65,13 @@ public static class TradingStrategies
                     continue;
                 target = entry + side * risk * 1.5m;
                 signal.Reasons.Add($"{setup.Name} · {setup.Score}/100 · ATR(14) · 1.5R");
+                if (hourlySide.HasValue)
+                    signal.Reasons.Add(hourlySide switch
+                    {
+                        1 => "H1 BUY · 3 saatlıq filtr",
+                        -1 => "H1 SELL · 3 saatlıq filtr",
+                        _ => "H1 neytral"
+                    });
                 signal.StrategyResults.Add(new ForexStrategyResult
                 {
                     StrategyName = name, Direction = side == 1 ? "LONG" : "SHORT",
@@ -94,6 +115,33 @@ public static class TradingStrategies
             break;
         }
         return signal;
+    }
+
+    // Anchor to UTC rather than worker startup. Only use whole H1 candles
+    // known at the last 00:00, 03:00, ... checkpoint, including in replay.
+    internal static int? HourlyDirection(IReadOnlyList<Candle> bars)
+    {
+        var decision = bars[^1].Time.AddMinutes(5);
+        var checkpoint = decision.Date.AddHours(decision.Hour / 3 * 3);
+        decimal latest = 0;
+        int complete = 0;
+        for (int i = bars.Count - 1; i >= 11; i--)
+        {
+            var end = bars[i].Time.AddMinutes(5);
+            if (end > checkpoint || end.Minute != 0) continue;
+
+            bool fullHour = true;
+            for (int j = 1; j < 12; j++)
+            {
+                if (bars[i - j].Time == bars[i].Time.AddMinutes(-5 * j)) continue;
+                fullHour = false;
+                break;
+            }
+            if (!fullHour) continue;
+            if (++complete == 1) latest = bars[i].Close;
+            if (complete == 10) return Math.Sign(latest - bars[i].Close);
+        }
+        return null;
     }
 
     private static (string Name, int Score, decimal Atr) FindSetup(IReadOnlyList<Candle> bars, int side)

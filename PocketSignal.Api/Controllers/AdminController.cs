@@ -671,7 +671,7 @@ public class AdminController : ControllerBase
             <h2>Strategiyalar</h2>
             <label class="enabled-row">
                 <input type="checkbox" id="bahaliEnabled" {{(settings.BahaliEnabled ? "checked" : "")}} />
-                Bahalı həyat v3
+                Bahalı həyat v3 · M5 üçün H1 trend filtri (3 saat)
             </label>
             <label>Minimum bal (60–90)
                 <input id="bahaliScore" type="number" min="60" max="90" value="{{settings.BahaliScore}}" />
