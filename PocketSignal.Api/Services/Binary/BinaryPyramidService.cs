@@ -31,7 +31,7 @@ public sealed class BinaryPyramidService(IWebHostEnvironment environment)
         if (state.Open is { } trade)
         {
             if (time < trade.DueUtc) return true;
-            var size = (int)Math.Clamp((time - trade.DueUtc).TotalMinutes / 5 + 3, 3, 5000);
+            var size = (int)Math.Clamp((time - trade.DueUtc).TotalMinutes / 30 + 3, 3, 5000);
             var price = await PriceAsync(market, trade.Symbol, trade.DueUtc, size, token);
             if (price == null)
             {
@@ -49,22 +49,22 @@ public sealed class BinaryPyramidService(IWebHostEnvironment environment)
                 $"Binary demo · {trade.Symbol} · {result.Profit:+0.00;-0.00;0.00} USD · Balans {state.Balance:F2} USD · Ardıcıl itki {state.Losses}", token);
         }
         if (!settings.BinaryPyramidEnabled) return false;
-        if (!settings.BinaryEnabled || state.NextStake == null || now.Minute % 5 != 0) return true;
+        if (!settings.BinaryEnabled || state.NextStake == null || now.Minute % 30 != 0) return true;
 
         var symbols = settings.BinaryActiveSymbols;
         if (symbols.Count == 0) symbols = [settings.BinaryActiveSymbol];
-        var slot = time.Ticks / TimeSpan.FromMinutes(5).Ticks;
+        var slot = time.Ticks / TimeSpan.FromMinutes(30).Ticks;
         var symbol = symbols[(int)(slot % symbols.Count)];
         var data = await market.GetCandlesAsync(symbol, "30min", 302, token);
         if (data?.Values == null || data.Status != "ok") return true;
-        // At :00 and :30 the observed price still belongs to the preceding bar.
-        var bars = StrategyCandles.ClosedCandles(data.Values, symbol, TimeSpan.FromMinutes(30), time.AddTicks(-1));
-        if (bars.Count < StrategyCandles.Count || time - bars[^1].Time > TimeSpan.FromHours(1)) return true;
-        var entry = await PriceAsync(market, symbol, time, 3, token);
-        if (entry == null) return true;
-        var signal = TradingStrategies.Evaluate("bahali", symbol, "30min",
-            StrategyCandles.Window(bars, bars.Count), new Candle { Close = entry.Value }, live: true);
-        var opened = state.Enter(symbol, signal.Direction, time, entry.Value);
+        var interval = TimeSpan.FromMinutes(30);
+        var bars = StrategyCandles.ClosedCandles(data.Values, symbol, interval, time + interval);
+        if (bars.Count < StrategyCandles.Count + 2 || bars[^1].Time != time ||
+            bars[^2].Time + interval != time) return true;
+        var entry = bars[^1].Open;
+        var direction = TradingStrategies.BinaryDirection(symbol,
+            StrategyCandles.Window(bars, bars.Count - 2), bars[^2]);
+        var opened = state.Enter(symbol, direction, time, entry);
         if (opened == null) return true;
         Save(state);
         await telegram.SendMessageAsync(
@@ -75,9 +75,12 @@ public sealed class BinaryPyramidService(IWebHostEnvironment environment)
     private static async Task<decimal?> PriceAsync(IMarketDataService market, string symbol,
         DateTime time, int size, CancellationToken token)
     {
-        var data = await market.GetCandlesAsync(symbol, "5min", size, token, intrabar: true);
+        var interval = time.Minute % 30 == 0 ? 30 : 5;
+        // Existing five-minute entries retain their original settlement timestamp.
+        var count = interval == 30 ? size : Math.Min(5000, size * 6);
+        var data = await market.GetCandlesAsync(symbol, $"{interval}min", count, token, intrabar: true);
         if (data?.Values == null || data.Status != "ok") return null;
-        return StrategyCandles.ClosedCandles(data.Values, symbol, TimeSpan.FromMinutes(5), time)
-            .LastOrDefault(b => b.Time == time.AddMinutes(-5))?.Close;
+        return StrategyCandles.ClosedCandles(data.Values, symbol, TimeSpan.FromMinutes(interval), time)
+            .LastOrDefault(b => b.Time == time.AddMinutes(-interval))?.Close;
     }
 }

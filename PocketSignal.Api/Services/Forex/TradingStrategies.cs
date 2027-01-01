@@ -94,6 +94,34 @@ public static class TradingStrategies
     {
         entry = risk = target = 0;
         withTrend = false;
+        if (BahaliTrigger(bars, current, live, side, buffer) is not { } trigger)
+            return false;
+        var (wick, recent) = trigger;
+        // Stop order fills at the trigger or at a worse opening gap.
+        entry = live ? current.Close : side * Math.Max(side * current.Open, wick + buffer);
+        var ema = Ema(bars, 50);
+        withTrend = side * (bars[^1].Close - ema) >= 0;
+        target = !withTrend ? ema : side == 1 ? bars[recent].Low : bars[recent].High;
+        if (side * (target - entry) <= 0) return false;
+        decimal sum = 0;
+        for (int j = bars.Count - 14; j < bars.Count; j++)
+            sum += Math.Max(bars[j].High, bars[j-1].Close) - Math.Min(bars[j].Low, bars[j-1].Close);
+        risk = 2 * (sum / 14);
+        return risk > 0;
+    }
+
+    public static string BinaryDirection(string symbol, IReadOnlyList<Candle> bars, Candle confirmation)
+    {
+        if (bars.Count < 200) return "WAIT";
+        var buffer = symbol.ToUpperInvariant() is "XAU/USD" or "XAUUSD" or "GOLD" ? 1m : 0m;
+        if (BahaliTrigger(bars, confirmation, false, 1, buffer) != null) return "LONG";
+        if (BahaliTrigger(bars, confirmation, false, -1, buffer) != null) return "SHORT";
+        return "WAIT";
+    }
+
+    private static (decimal Wick, int Recent)? BahaliTrigger(IReadOnlyList<Candle> bars,
+        Candle current, bool live, int side, decimal buffer)
+    {
         decimal Edge(int i) => side == 1 ? bars[i].High : -bars[i].Low;
         bool Crossed(decimal price, decimal wick) =>
             buffer == 0 ? price > wick : price >= wick + buffer;
@@ -127,20 +155,9 @@ public static class TradingStrategies
                 if (side * bars[j].Close > Line(j)) { broken = true; break; }
             if (broken || !WilliamsTurn(bars, side, Math.Max(14, prior), i)) continue;
 
-            // Stop order fills at the trigger or at a worse opening gap.
-            entry = live ? current.Close : side * Math.Max(side * current.Open, wick + buffer);
-            var ema = Ema(bars, 50);
-            withTrend = side * (bars[^1].Close - ema) >= 0;
-            target = !withTrend ? ema : side == 1 ? bars[recent].Low : bars[recent].High;
-            if (side * (target - entry) <= 0) return false;
-
-            decimal sum = 0;
-            for (int j = bars.Count - 14; j < bars.Count; j++)
-                sum += Math.Max(bars[j].High, bars[j-1].Close) - Math.Min(bars[j].Low, bars[j-1].Close);
-            risk = 2 * (sum / 14);
-            return risk > 0;
+            return (wick, recent);
         }
-        return false;
+        return null;
     }
 
     private static bool WilliamsTurn(IReadOnlyList<Candle> bars, int side, int start, int end)

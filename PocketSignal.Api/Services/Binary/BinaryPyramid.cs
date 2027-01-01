@@ -11,7 +11,7 @@ public record BinaryResult(BinaryEntry Entry, decimal Exit, decimal Profit, deci
 public sealed class BinaryPyramid
 {
     private static readonly decimal[] Stakes = [1m, 2.20m, 4.70m, 10m, 21.50m, 46.50m, 94.50m, 197.20m, 411.60m];
-    public decimal Balance { get; set; } = Stakes.Sum();
+    public decimal Balance { get; set; } = 788.70m;
     public int Losses { get; set; }
     public int MaximumLosses { get; set; }
     public BinaryEntry? Open { get; set; }

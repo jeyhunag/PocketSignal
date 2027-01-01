@@ -699,7 +699,7 @@ public class AdminController : ControllerBase
             <h2>Binary Bot</h2>
             <label><input type="checkbox" id="binaryPyramidEnabled" {{(settings.BinaryPyramidEnabled ? "checked" : "")}} />
                 Bahalı həyat · Binary demo · M30 · 3 saat · 92%</label>
-            <p class="hint">Bu rejimdə aşağıdakı interval seçimi əvəzinə M30 işləyir. Seçilən cütlər bir hesabı bölüşür. 9 itkidən sonra dayanır.</p>
+            <p class="hint">Bu rejimdə aşağıdakı interval seçimi əvəzinə M30 işləyir. Seçilən cütlər bir hesabı bölüşür. 9 itkidən sonra və ya növbəti pilləyə vəsait çatmadıqda dayanır.</p>
             <pre id="binaryState"></pre>
 
             <label class="enabled-row">
