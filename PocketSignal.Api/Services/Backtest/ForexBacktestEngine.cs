@@ -12,7 +12,7 @@ public static class ForexBacktestEngine
         StrategyCandles.ClosedCandles(rows, symbol, interval, cutoffUtc);
 
     public static BacktestReport Run(string strategy, string symbol, string timeframe,
-        IReadOnlyList<Candle> candles, TimeSpan interval, CancellationToken cancellationToken, int minimumScore = 70)
+        IReadOnlyList<Candle> candles, TimeSpan interval, CancellationToken cancellationToken)
     {
         var report = new BacktestReport
         {
@@ -27,14 +27,15 @@ public static class ForexBacktestEngine
             if (position == null)
             {
                 var closed = StrategyCandles.Window(candles, i);
-                var signal = TradingStrategies.Evaluate(strategy, symbol, timeframe, closed, minimumScore);
+                var signal = TradingStrategies.Evaluate(strategy, symbol, timeframe, closed, bar);
                 if (signal.Direction is not ("LONG" or "SHORT"))
                     continue;
 
                 // The signal is known only after the previous close. Reprice risk at the fill.
                 var side = signal.Direction == "LONG" ? 1 : -1;
-                var risk = side * (bar.Open - signal.StopLoss);
-                var reward = side * (signal.TakeProfit1 - bar.Open);
+                var fill = strategy == "bahali" ? signal.EntryPrice : bar.Open;
+                var risk = side * (fill - signal.StopLoss);
+                var reward = side * (signal.TakeProfit1 - fill);
                 if (signal.StopLoss <= 0 || signal.TakeProfit1 <= 0 || risk <= 0 || reward <= 0)
                 {
                     report.SkippedEntries++;
@@ -43,7 +44,7 @@ public static class ForexBacktestEngine
 
                 position = new BacktestTrade
                 {
-                    Direction = signal.Direction, EntryTimeUtc = bar.Time, Entry = bar.Open,
+                    Direction = signal.Direction, EntryTimeUtc = bar.Time, Entry = fill,
                     StopLoss = signal.StopLoss, TakeProfit1 = signal.TakeProfit1,
                     TakeProfit2 = signal.TakeProfit2, Confidence = signal.Confidence,
                     Grade = signal.Grade, RiskReward1 = reward / risk
@@ -66,7 +67,7 @@ public static class ForexBacktestEngine
         var buy = trade.Direction == "LONG";
         var stop = trade.StopLoss;
         var target = trade.TakeProfit1;
-        var gapStop = buy ? bar.Open <= stop : bar.Open >= stop;
+        var gapStop = bar.Time > trade.EntryTimeUtc && (buy ? bar.Open <= stop : bar.Open >= stop);
         var gapTarget = buy ? bar.Open >= target : bar.Open <= target;
         var hitStop = buy ? bar.Low <= stop : bar.High >= stop;
         var hitTarget = buy ? bar.High >= target : bar.Low <= target;

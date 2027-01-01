@@ -8,5 +8,5 @@ public interface IMarketDataService
         string symbol,
         string interval,
         int outputSize,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default, bool intrabar = false);
 }

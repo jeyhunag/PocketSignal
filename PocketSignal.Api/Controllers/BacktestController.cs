@@ -76,7 +76,6 @@ public class BacktestController : ControllerBase
     public async Task<IActionResult> Portfolio(
         [FromQuery] string symbols = "BTC/USD,EUR/USD",
         [FromQuery] string timeframe = "5min",
-        [FromQuery, System.ComponentModel.DataAnnotations.Range(60, 90)] int minimumScore = 70,
         [FromQuery] int bars = 3000,
         [FromQuery] decimal cost = 0.20m,
         CancellationToken cancellationToken = default)
@@ -109,7 +108,7 @@ public class BacktestController : ControllerBase
         }
 
         var start = series.Values.Max(rows => rows[StrategyCandles.Count].Time);
-        return Ok(PortfolioBacktest.Run(series, interval, minimumScore, cost, start, cancellationToken));
+        return Ok(PortfolioBacktest.Run(series, interval, cost, start, cancellationToken));
     }
 
     private static TimeSpan ParseInterval(string timeframe) => TimeSpan.FromMinutes(timeframe switch
@@ -125,7 +124,6 @@ public class BacktestController : ControllerBase
         [FromQuery] string symbol = "XAU/USD",
         [FromQuery] string timeframe = "30min",
         [FromQuery] int bars = 3000,
-        [FromQuery, System.ComponentModel.DataAnnotations.Range(60, 90)] int minimumScore = 70,
         CancellationToken cancellationToken = default)
     {
         strategy = strategy.Trim().ToLowerInvariant();
@@ -152,7 +150,7 @@ public class BacktestController : ControllerBase
         if (candles.Count <= StrategyCandles.Count)
             return BadRequest(new { error = "Backtest üçün ən azı 301 bağlanmış şam lazımdır." });
 
-        var report = ForexBacktestEngine.Run(strategy, symbol, timeframe, candles, interval, cancellationToken, minimumScore);
+        var report = ForexBacktestEngine.Run(strategy, symbol, timeframe, candles, interval, cancellationToken);
         return Ok(new
         {
             strategy, symbol, timeframe, closedBars = candles.Count,

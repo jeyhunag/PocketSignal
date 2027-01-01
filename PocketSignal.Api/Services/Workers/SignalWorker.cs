@@ -94,7 +94,7 @@ public class SignalWorker : BackgroundService
             : settings.BinaryTimeframe;
 
         var quota = scope.ServiceProvider.GetRequiredService<TwelveDataQuota>();
-        foreach (var symbol in ScanSchedule.Batch(symbols, binaryTimeframe, quota.KeyCount, settings.ForexEnabled))
+        foreach (var symbol in ScanSchedule.Batch(symbols, settings.BahaliEnabled ? "1min" : binaryTimeframe, quota.KeyCount, settings.ForexEnabled))
         {
             if (cancellationToken.IsCancellationRequested)
                 break;
@@ -108,7 +108,7 @@ public class SignalWorker : BackgroundService
 
                 foreach (var signal in signals)
                 {
-                    var key = $"{symbol}:{binaryTimeframe}:{signal.StrategyName}:{settings.BahaliScore}";
+                    var key = $"{symbol}:{binaryTimeframe}:{signal.StrategyName}";
                     if (signal.BarTime != default && _processed.GetValueOrDefault(key) == signal.BarTime)
                         continue;
                     cancellationToken.ThrowIfCancellationRequested();
@@ -117,7 +117,8 @@ public class SignalWorker : BackgroundService
                         var result = await notificationService.NotifyIfValidSignalAsync(
                             signal,
                             cancellationToken);
-                        _processed[key] = signal.BarTime;
+                        if (signal.Direction is "LONG" or "SHORT")
+                            _processed[key] = signal.BarTime;
 
                         dailyStatsService.RecordCheck(
                             signal,

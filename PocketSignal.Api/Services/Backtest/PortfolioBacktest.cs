@@ -4,7 +4,7 @@ using PocketSignal.Api.Services.MarketData;
 
 namespace PocketSignal.Api.Services.Backtest;
 
-public sealed record PortfolioPosition(string Symbol, string Direction, int Score,
+public sealed record PortfolioPosition(string Symbol, string Direction,
     DateTime EntryTimeUtc, decimal Entry, decimal StopLoss, decimal TakeProfit1,
     decimal Risk, decimal Margin)
 {
@@ -40,7 +40,7 @@ public sealed class PortfolioBacktestResult
 public static class PortfolioBacktest
 {
     public static PortfolioBacktestResult Run(Dictionary<string, List<Candle>> series,
-        TimeSpan interval, int minimumScore, decimal cost, DateTime start, CancellationToken token)
+        TimeSpan interval, decimal cost, DateTime start, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         ArgumentOutOfRangeException.ThrowIfNegative(cost);
@@ -112,12 +112,10 @@ public static class PortfolioBacktest
                     if (index < StrategyCandles.Count || bars[index - 1].Time + interval != now)
                         continue;
                     var window = StrategyCandles.Window(bars, index);
-                    var signal = TradingStrategies.Evaluate("bahali", symbol, timeframe, window, minimumScore);
+                    var signal = TradingStrategies.Evaluate("bahali", symbol, timeframe, window, bar);
                     if (signal.Direction is not ("LONG" or "SHORT") || signal.StrategyResults.Count == 0)
                         continue;
-                    var score = signal.StrategyResults[0].Score;
-                    if (score < minimumScore || (best != null && score <= best.Score)) continue;
-                    var entry = bar.Open;
+                    var entry = signal.EntryPrice;
                     var side = signal.Direction == "LONG" ? 1 : -1;
                     if (side * (entry - signal.StopLoss) <= 0 || side * (signal.TakeProfit1 - entry) <= 0)
                         continue;
@@ -126,14 +124,15 @@ public static class PortfolioBacktest
                         result.SkippedMargin++;
                         continue;
                     }
-                    best = new(symbol, signal.Direction, score, now, entry, signal.StopLoss,
+                    best = new(symbol, signal.Direction, now, entry, signal.StopLoss,
                         signal.TakeProfit1, guard.RiskAmount, guard.RequiredMargin(entry, signal.StopLoss));
+                    break;
                 }
                 result.OpenTrade = best;
             }
 
             // At the opening timestamp only the open is observable, including after data gaps.
-            if (result.OpenTrade is { } active)
+            if (result.OpenTrade is { } active && active.EntryTimeUtc < now)
             {
                 var bar = opens[now].FirstOrDefault(x => x.Symbol == active.Symbol).Bar;
                 if (bar == null) continue;

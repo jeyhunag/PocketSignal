@@ -5,7 +5,7 @@ using PocketSignal.Api.Services.MarketData;
 
 namespace PocketSignal.Api.Services.Workers;
 
-// Tracks only V3 alerts. The broker account and manually opened positions are independent.
+// Tracks only Bahalı həyat alerts. The broker account and manually opened positions are independent.
 internal sealed class PaperPortfolio
 {
     public PortfolioRiskGuard Risk { get; set; } = new();
@@ -37,9 +37,9 @@ internal sealed class PaperPortfolio
         foreach (var bar in bars.Where(b => b.Time >= LastEntryUtc))
         {
             decimal exit;
-            if (side * (bar.Open - trade.StopLoss) <= 0)
+            if (bar.Time > LastEntryUtc && side * (bar.Open - trade.StopLoss) <= 0)
                 exit = bar.Open;
-            else if (side * (bar.Open - trade.TakeProfit1) >= 0)
+            else if (bar.Time > LastEntryUtc && side * (bar.Open - trade.TakeProfit1) >= 0)
                 exit = trade.TakeProfit1;
             else if (side * ((side == 1 ? bar.Low : bar.High) - trade.StopLoss) <= 0)
                 exit = trade.StopLoss;
@@ -65,8 +65,7 @@ internal sealed class PaperPortfolio
             cost > Risk.RiskAmount * 0.15m)
             return null;
 
-        foreach (var signal in candidates.OrderByDescending(s => s.StrategyResults[0].Score)
-                     .ThenBy(s => s.Symbol, StringComparer.Ordinal))
+        foreach (var signal in candidates.OrderBy(s => s.Symbol, StringComparer.Ordinal))
         {
             var period = TimeSpan.FromMinutes(ScanSchedule.Minutes(signal.Timeframe));
             var entry = signal.BarTime + period;
