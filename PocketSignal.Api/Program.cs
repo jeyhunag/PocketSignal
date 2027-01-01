@@ -34,6 +34,7 @@ builder.Services.AddHttpClient();
 
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<TwelveDataQuota>();
+builder.Services.AddSingleton<BinaryPyramidService>();
 
 builder.Services.AddDbContext<PocketSignalDbContext>(options =>
 {
@@ -100,6 +101,7 @@ app.UseStaticFiles();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapGet("/api/binary/pyramid", (BinaryPyramidService service) => service.Read());
 app.MapGet("/api/quota", (TwelveDataQuota quota) => quota.Status());
 
 app.Run();

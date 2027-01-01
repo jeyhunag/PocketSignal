@@ -5,6 +5,7 @@ public class AdminRuntimeSettings
     public bool BahaliEnabled { get; set; } = false;
     public bool BuludEnabled { get; set; } = false;
 
+    public bool BinaryPyramidEnabled { get; set; }
     public bool BinaryEnabled { get; set; } = true;
 
     public string BinaryActiveSymbol { get; set; } = "EUR/USD";

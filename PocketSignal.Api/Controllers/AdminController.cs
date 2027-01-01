@@ -697,6 +697,10 @@ public class AdminController : ControllerBase
     <div class="grid">
         <div class="card">
             <h2>Binary Bot</h2>
+            <label><input type="checkbox" id="binaryPyramidEnabled" {{(settings.BinaryPyramidEnabled ? "checked" : "")}} />
+                Bahalı həyat · Binary demo · M30 · 3 saat · 92%</label>
+            <p class="hint">Bu rejimdə aşağıdakı interval seçimi əvəzinə M30 işləyir. Seçilən cütlər bir hesabı bölüşür. 9 itkidən sonra dayanır.</p>
+            <pre id="binaryState"></pre>
 
             <label class="enabled-row">
                 <input type="checkbox" id="binaryEnabled" {{binaryChecked}} />
@@ -895,6 +899,7 @@ public class AdminController : ControllerBase
         </form>
         <div class="card">
             <h2>Canlı API kvotası</h2>
+            <p>1-ci açar · Forex &nbsp; 2-ci açar · Binary</p>
             <p class="hint">PocketSignal-ın yerli sayğacları hər 30 saniyədən bir yenilənir. Gün UTC ilə sıfırlanır.</p>
             <button type="button" id="refreshQuota" class="small-button">Kvotanı yenilə</button>
             <pre id="quotaResult">Yüklənir…</pre>
@@ -1025,6 +1030,18 @@ async function displayApiJson(url, output, button) {
     }
 }
 
+async function refreshBinary() {
+    const state = await fetch("/api/binary/pyramid").then(response => response.json());
+    const next = state.nextStake == null ? "Dayanıb" : "$" + state.nextStake.toFixed(2);
+    const trade = state.open;
+    document.getElementById("binaryState").textContent = [
+        "Balans $" + state.balance.toFixed(2) + " · Maks. ardıcıl itki " + state.maximumLosses,
+        trade ? trade.symbol + " " + trade.direction + " · $" + trade.stake + " · " + trade.dueUtc
+              : "Növbəti məbləğ " + next
+    ].join("\n");
+}
+refreshBinary();
+setInterval(refreshBinary, 30000);
 const quotaButton = document.getElementById("refreshQuota");
 function refreshQuota() {
     return displayApiJson("/api/quota", document.getElementById("quotaResult"), quotaButton);
@@ -1134,6 +1151,7 @@ async function saveSettings() {
         body: JSON.stringify({
             bahaliEnabled: document.getElementById("bahaliEnabled").checked,
             buludEnabled: document.getElementById("buludEnabled").checked,
+            binaryPyramidEnabled: document.getElementById("binaryPyramidEnabled").checked,
             binaryEnabled,
             binaryActiveSymbol,
             binaryActiveSymbols,

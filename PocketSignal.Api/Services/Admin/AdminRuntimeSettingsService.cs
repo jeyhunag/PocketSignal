@@ -90,6 +90,7 @@ public class AdminRuntimeSettingsService : IAdminRuntimeSettingsService
             settings.BahaliEnabled = request.BahaliEnabled;
             settings.BuludEnabled = request.BuludEnabled;
             settings.BinaryEnabled = request.BinaryEnabled;
+            settings.BinaryPyramidEnabled = request.BinaryPyramidEnabled;
             settings.ForexEnabled = request.ForexEnabled;
 
             settings.ForexTimeframe = request.ForexTimeframe is "1min" or "5min" or "15min" or "30min"

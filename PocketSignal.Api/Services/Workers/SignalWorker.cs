@@ -53,6 +53,13 @@ public class SignalWorker : BackgroundService
     {
         var settings = await _adminSettingsService.GetAsync(cancellationToken);
 
+        using var scope = _scopeFactory.CreateScope();
+        var services = scope.ServiceProvider;
+        var pyramid = services.GetRequiredService<BinaryPyramidService>();
+        if (await pyramid.TickAsync(settings, services.GetRequiredService<IMarketDataService>(),
+            services.GetRequiredService<PocketSignal.Api.Services.Telegram.ITelegramService>(), cancellationToken))
+            return;
+
         if (!settings.BinaryEnabled)
         {
             _logger.LogInformation("SignalWorker admin panelden deaktiv edilib.");
@@ -77,8 +84,6 @@ public class SignalWorker : BackgroundService
         if (symbols.Count == 0)
             symbols.Add("EUR/USD");
 
-        using var scope = _scopeFactory.CreateScope();
-
         var smartSignalService =
             scope.ServiceProvider.GetRequiredService<ISmartSignalService>();
 
@@ -94,7 +99,7 @@ public class SignalWorker : BackgroundService
             : settings.BinaryTimeframe;
 
         var quota = scope.ServiceProvider.GetRequiredService<TwelveDataQuota>();
-        foreach (var symbol in ScanSchedule.Batch(symbols, settings.BahaliEnabled ? "1min" : binaryTimeframe, quota.KeyCount, settings.ForexEnabled))
+        foreach (var symbol in ScanSchedule.Batch(symbols, settings.BahaliEnabled ? "1min" : binaryTimeframe, Math.Min(1, quota.KeyCount), false))
         {
             if (cancellationToken.IsCancellationRequested)
                 break;
