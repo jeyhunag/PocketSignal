@@ -102,7 +102,7 @@ public class ForexWorker : BackgroundService
             return;
 
         var candidates = new List<ForexTradeSignal>();
-        foreach (var symbol in ScanSchedule.Batch(symbols, timeframe, quota.KeyCount, settings.BinaryEnabled))
+        foreach (var symbol in ScanSchedule.Batch(symbols, settings.BahaliEnabled ? "1min" : timeframe, quota.KeyCount, settings.BinaryEnabled))
         {
             try
             {

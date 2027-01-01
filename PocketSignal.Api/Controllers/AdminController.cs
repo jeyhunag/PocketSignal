@@ -671,10 +671,7 @@ public class AdminController : ControllerBase
             <h2>Strategiyalar</h2>
             <label class="enabled-row">
                 <input type="checkbox" id="bahaliEnabled" {{(settings.BahaliEnabled ? "checked" : "")}} />
-                Bahalı həyat v3 · M5 üçün H1 trend filtri (3 saat)
-            </label>
-            <label>Minimum bal (60–90)
-                <input id="bahaliScore" type="number" min="60" max="90" value="{{settings.BahaliScore}}" />
+                Bahalı həyat · SL 2 ATR · TP dalğa və ya EMA50
             </label>
             <label class="enabled-row">
                 <input type="checkbox" id="buludEnabled" {{(settings.BuludEnabled ? "checked" : "")}} />
@@ -689,7 +686,7 @@ public class AdminController : ControllerBase
                 <option selected>30min</option><option>1h</option><option>4h</option><option>1day</option>
             </select></label>
             <select class="select-control" id="backtestStrategy" aria-label="Backtest strategiyası">
-                <option value="bahali">Bahalı həyat v3</option>
+                <option value="bahali">Bahalı həyat</option>
                 <option value="bulud">Bulud</option>
             </select>
             <button type="button" id="runBacktest">Backtest başlat</button>
@@ -884,10 +881,6 @@ public class AdminController : ControllerBase
                     </select>
                     <small class="muted">Hər şamın əhatə etdiyi müddətdir. 5min beş dəqiqə deməkdir.</small>
                 </label>
-                <label>Minimum bal
-                    <input class="input-control" name="minimumScore" type="number" min="60" max="90" value="70" required />
-                    <small class="muted">Balı bu həddən aşağı olan siqnallar sınağa daxil edilmir.</small>
-                </label>
                 <label>Şam sayı
                     <input class="input-control" name="bars" type="number" min="301" max="5000" value="3000" required />
                     <small class="muted">Hər simvol üçün neçə tarixi şamın təhlil ediləcəyini göstərir.</small>
@@ -1062,7 +1055,6 @@ document.getElementById("runBacktest").addEventListener("click", async function 
     try {
         const query = new URLSearchParams({
             strategy: strategy.value,
-            minimumScore: document.getElementById("bahaliScore").value,
             symbol: document.getElementById("testSymbol").value.trim(),
             timeframe: document.getElementById("testInterval").value
         });
@@ -1140,7 +1132,6 @@ async function saveSettings() {
             "Content-Type": "application/json"
         },
         body: JSON.stringify({
-            bahaliScore: Number(document.getElementById("bahaliScore").value),
             bahaliEnabled: document.getElementById("bahaliEnabled").checked,
             buludEnabled: document.getElementById("buludEnabled").checked,
             binaryEnabled,

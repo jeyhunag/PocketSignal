@@ -6,11 +6,11 @@ namespace PocketSignal.Api.Services.Forex;
 public static class TradingStrategies
 {
     public static ForexTradeSignal Evaluate(string strategy, string symbol, string timeframe,
-        IReadOnlyList<Candle> candles, int minimumScore = 70)
+        IReadOnlyList<Candle> candles, Candle? current, bool live = false)
     {
         var name = strategy switch
         {
-            "bahali" => "Bahalı həyat v3",
+            "bahali" => "Bahalı həyat",
             "bulud" => "Bulud",
             _ => throw new ArgumentException("Naməlum strategiya", nameof(strategy))
         };
@@ -23,17 +23,6 @@ public static class TradingStrategies
         if (candles.Count < (strategy == "bahali" ? 200 : 83))
             return signal;
 
-        int? hourlySide = null;
-        if (strategy == "bahali" && timeframe == "5min")
-        {
-            hourlySide = HourlyDirection(candles);
-            if (hourlySide == null)
-            {
-                signal.Message = "H1 trendi üçün 10 tam saat gözlənilir";
-                return signal;
-            }
-        }
-
         var first = candles[^2];
         var confirmation = candles[^1];
         var entry = confirmation.Close;
@@ -45,51 +34,32 @@ public static class TradingStrategies
         };
         foreach (var side in new[] { 1, -1 })
         {
-            if (hourlySide is 1 or -1 && hourlySide != side)
-                continue;
-
-            var stop = side == 1 ? first.Low : first.High;
-            var risk = side * (entry - stop);
-            if (risk <= 0 || stop <= 0)
-                continue;
-
-            decimal target;
+            decimal stop, risk, target;
             if (strategy == "bahali")
             {
-                var setup = FindSetup(candles, side);
-                if (setup.Score < minimumScore || setup.Score == 0)
+                if (current == null || !TryBahali(candles, current, live, side, pip == 0.1m ? 1m : 0m,
+                        out entry, out risk, out target, out var withTrend))
                     continue;
-                risk = Math.Max(risk + setup.Atr * 0.15m, setup.Atr * 1.4m);
                 stop = entry - side * risk;
-                if (stop <= 0)
-                    continue;
-                target = entry + side * risk * 1.5m;
-                signal.Reasons.Add($"{setup.Name} · {setup.Score}/100 · ATR(14) · 1.5R");
-                if (hourlySide.HasValue)
-                    signal.Reasons.Add(hourlySide switch
-                    {
-                        1 => "H1 BUY · 3 saatlıq filtr",
-                        -1 => "H1 SELL · 3 saatlıq filtr",
-                        _ => "H1 neytral"
-                    });
-                signal.StrategyResults.Add(new ForexStrategyResult
-                {
-                    StrategyName = name, Direction = side == 1 ? "LONG" : "SHORT",
-                    Score = setup.Score, MaxScore = 100, IsConfirmed = true, Reasons = signal.Reasons
-                });
+                if (stop <= 0) continue;
+                var level = withTrend ? (side == 1 ? "əvvəlki təpənin Low" : "əvvəlki dibin High") : "EMA50";
+                signal.Reasons.Add($"Williams %R(14) · trend xəttinin qırılması · fitil təsdiqi · SL 2 ATR(14) · TP {level}");
             }
             else
             {
+                stop = side == 1 ? first.Low : first.High;
+                risk = side * (entry - stop);
+                if (risk <= 0 || stop <= 0) continue;
                 var trigger = side == 1 ? first.High + 10 * pip : first.Low - 10 * pip;
                 if (side * (entry - trigger) < 0)
                     continue;
                 var previous = Cloud(candles, candles.Count - 3);
-                var current = Cloud(candles, candles.Count - 2);
+                var cloudNow = Cloud(candles, candles.Count - 2);
                 var outside = side == 1 ? candles[^3].Close < previous.Low : candles[^3].Close > previous.High;
-                if (!outside || first.Close <= current.Low || first.Close >= current.High ||
+                if (!outside || first.Close <= cloudNow.Low || first.Close >= cloudNow.High ||
                     side * (first.Close - first.Open) <= 0)
                     continue;
-                target = side == 1 ? current.High : current.Low;
+                target = side == 1 ? cloudNow.High : cloudNow.Low;
                 if (side * (target - entry) <= 0)
                     continue;
                 signal.Reasons.Add("Ichimoku (9,26,55) buluduna giriş və ikinci şam təsdiqi");
@@ -100,6 +70,7 @@ public static class TradingStrategies
             signal.Direction = side == 1 ? "LONG" : "SHORT";
             signal.Bias = side == 1 ? "BUY" : "SELL";
             signal.EntryPrice = entry;
+            if (strategy == "bahali") signal.LastPrice = entry;
             signal.StopLoss = stop;
             signal.TakeProfit1 = target;
             signal.RiskPips = risk / pip;
@@ -107,7 +78,7 @@ public static class TradingStrategies
             signal.RiskReward1 = signal.RewardPips1 / signal.RiskPips;
             signal.Grade = "CONFIRMED";
             signal.Message = signal.BiasNote = signal.Reasons[0];
-            if (strategy == "bulud") signal.StrategyResults.Add(new ForexStrategyResult
+            signal.StrategyResults.Add(new ForexStrategyResult
             {
                 StrategyName = name, Direction = signal.Direction, IsConfirmed = true,
                 Reasons = signal.Reasons
@@ -117,97 +88,74 @@ public static class TradingStrategies
         return signal;
     }
 
-    // Anchor to UTC rather than worker startup. Only use whole H1 candles
-    // known at the last 00:00, 03:00, ... checkpoint, including in replay.
-    internal static int? HourlyDirection(IReadOnlyList<Candle> bars)
+    // Only the trigger may use the forming bar. Indicators use completed bars.
+    private static bool TryBahali(IReadOnlyList<Candle> bars, Candle current, bool live,
+        int side, decimal buffer, out decimal entry, out decimal risk, out decimal target, out bool withTrend)
     {
-        var decision = bars[^1].Time.AddMinutes(5);
-        var checkpoint = decision.Date.AddHours(decision.Hour / 3 * 3);
-        decimal latest = 0;
-        int complete = 0;
-        for (int i = bars.Count - 1; i >= 11; i--)
+        entry = risk = target = 0;
+        withTrend = false;
+        decimal Edge(int i) => side == 1 ? bars[i].High : -bars[i].Low;
+        bool Crossed(decimal price, decimal wick) =>
+            buffer == 0 ? price > wick : price >= wick + buffer;
+        var observed = live ? side * current.Close : side == 1 ? current.High : -current.Low;
+        decimal? intervening = null;
+        for (int i = bars.Count - 1; i >= 14; i--)
         {
-            var end = bars[i].Time.AddMinutes(5);
-            if (end > checkpoint || end.Minute != 0) continue;
+            var b = bars[i];
+            var wick = Edge(i);
+            var alreadyTriggered = intervening.HasValue && Crossed(intervening.Value, wick);
+            intervening = Math.Max(intervening ?? wick, wick);
+            if (alreadyTriggered || !Crossed(observed, wick)) continue;
+            var body = side * (b.Close - b.Open);
+            if (body <= 0 || body * 2 < b.High - b.Low) continue;
 
-            bool fullHour = true;
-            for (int j = 1; j < 12; j++)
+            // Two confirmed swing points define descending resistance or ascending support.
+            int recent = -1, prior = -1;
+            for (int j = i - 3; j >= 2; j--)
             {
-                if (bars[i - j].Time == bars[i].Time.AddMinutes(-5 * j)) continue;
-                fullHour = false;
-                break;
+                if (Edge(j) <= Edge(j-1) || Edge(j) <= Edge(j-2) ||
+                    Edge(j) <= Edge(j+1) || Edge(j) <= Edge(j+2)) continue;
+                if (recent < 0) recent = j;
+                else { prior = j; break; }
             }
-            if (!fullHour) continue;
-            if (++complete == 1) latest = bars[i].Close;
-            if (complete == 10) return Math.Sign(latest - bars[i].Close);
+            if (prior < 0 || Edge(recent) >= Edge(prior)) continue;
+            var slope = (Edge(recent) - Edge(prior)) / (recent - prior);
+            decimal Line(int j) => Edge(recent) + slope * (j - recent);
+            if (side * b.Open > Line(i) || side * b.Close <= Line(i)) continue;
+            bool broken = false;
+            for (int j = prior + 1; j < i; j++)
+                if (side * bars[j].Close > Line(j)) { broken = true; break; }
+            if (broken || !WilliamsTurn(bars, side, Math.Max(14, prior), i)) continue;
+
+            // Stop order fills at the trigger or at a worse opening gap.
+            entry = live ? current.Close : side * Math.Max(side * current.Open, wick + buffer);
+            var ema = Ema(bars, 50);
+            withTrend = side * (bars[^1].Close - ema) >= 0;
+            target = !withTrend ? ema : side == 1 ? bars[recent].Low : bars[recent].High;
+            if (side * (target - entry) <= 0) return false;
+
+            decimal sum = 0;
+            for (int j = bars.Count - 14; j < bars.Count; j++)
+                sum += Math.Max(bars[j].High, bars[j-1].Close) - Math.Min(bars[j].Low, bars[j-1].Close);
+            risk = 2 * (sum / 14);
+            return risk > 0;
         }
-        return null;
+        return false;
     }
 
-    private static (string Name, int Score, decimal Atr) FindSetup(IReadOnlyList<Candle> bars, int side)
+    private static bool WilliamsTurn(IReadOnlyList<Candle> bars, int side, int start, int end)
     {
-        var first = bars[^2];
-        var last = bars[^1];
-        if (side * (last.Close - last.Open) <= 0)
-            return default;
-        decimal atr = 0;
-        for (int i = bars.Count - 16; i < bars.Count - 2; i++)
-            atr += Math.Max(bars[i].High, bars[i - 1].Close) - Math.Min(bars[i].Low, bars[i - 1].Close);
-        atr /= 14;
-        if (atr <= 0 || last.High - last.Low > 2.5m * atr)
-            return default;
-
-        // Reject bars that faded back into their range or gapped beyond the setup.
-        var rejection = side == 1 ? last.High - last.Close : last.Close - last.Low;
-        if (rejection > (last.High - last.Low) * 0.4m || Math.Abs(last.Open - first.Close) > atr)
-            return default;
-
-        var level = Range(bars, bars.Count - 3, 20);
-        decimal boundary = side == 1 ? level.High : level.Low;
-        decimal wick = side == 1 ? first.High : first.Low;
-        decimal touch = side == 1 ? first.Low : first.High;
-        bool confirmed = side * (last.Close - wick) >= atr * 0.05m;
-        bool breakout = side * (first.Close - boundary) > 0 && confirmed;
-        bool retest = side * (first.Close - boundary) > 0 &&
-            Math.Abs((side == 1 ? last.Low : last.High) - boundary) <= atr * 0.25m &&
-            side * (last.Close - boundary) > 0;
-        var fast = Ema(bars, 50);
-        bool pullback = confirmed && Math.Abs(touch - fast) <= atr * 0.6m &&
-            side * (last.Close - fast) > 0;
-        if (!breakout && !retest && !pullback)
-            return default;
-
-        var medium = Ema(bars, 100);
-        var slow = Ema(bars, 200);
-        // Avoid chasing a breakout far from its base in a single impulse.
-        if (!pullback && side * (last.Close - boundary) > 1.8m * atr)
-            return default;
-        var score = 20;
-        if (side * (fast - medium) > 0 && side * (medium - slow) > 0)
-            score += 15;
-        if (confirmed) score += 15;
-        if (Math.Abs(last.Close - last.Open) >= 0.4m * atr) score += 10;
-        if (retest || pullback) score += 10;
-
-        // Compare completed hourly closes only. Use native bars for H1 and above.
-        var closes = bars.GroupBy(b => b.Time.Ticks / TimeSpan.TicksPerHour)
-            .SkipLast(1).TakeLast(10).Select(group => group.Last().Close).ToArray();
-        bool trendAligned = closes.Length == 10 && side * (closes[^1] - closes[0]) > 0;
-        if (!trendAligned && side * (fast - slow) <= 0)
-            return default;
-        if (trendAligned) score += 15;
-        for (int i = bars.Count - 2; i >= bars.Count - 9; i--)
+        decimal? previous = null;
+        for (int i = start - 1; i <= end; i++)
         {
-            var range = Range(bars, i, 14);
-            if (range.High == range.Low) continue;
-            var wr = -100 * (range.High - bars[i].Close) / (range.High - range.Low);
-            if (side == 1 ? wr <= -85 : wr >= -15)
-            {
-                score += 15;
-                break;
-            }
+            var (low, high) = Range(bars, i, 14);
+            if (high == low) { previous = null; continue; }
+            var wr = -100 * (high - bars[i].Close) / (high - low);
+            if (side == 1 ? previous <= -85 && wr > -85 : previous >= -15 && wr < -15)
+                return true;
+            previous = wr;
         }
-        return (retest ? "Retest" : breakout ? "Breakout" : "Pullback", score, atr);
+        return false;
     }
 
     private static decimal Ema(IReadOnlyList<Candle> bars, int period)

@@ -38,7 +38,7 @@ public sealed class StrategySignalService : IForexSignalService
         List<ForexTradeSignal> Wait(string reason) => enabled.Select(name => new ForexTradeSignal
         {
             Symbol = symbol, Timeframe = timeframe,
-            StrategyName = name == "bahali" ? "Bahalı həyat v3" : "Bulud",
+            StrategyName = name == "bahali" ? "Bahalı həyat" : "Bulud",
             Direction = "WAIT", Message = reason, Reasons = new List<string> { reason }
         }).ToList();
 
@@ -55,7 +55,7 @@ public sealed class StrategySignalService : IForexSignalService
         var cutoff = DateTime.UtcNow;
         var group = MarketDataApiGroupContext.Group;
         using var scope = MarketDataApiGroupContext.Use(group == "Default" ? "Forex" : group);
-        var data = await _market.GetCandlesAsync(symbol, timeframe, StrategyCandles.Count + 1, cancellationToken);
+        var data = await _market.GetCandlesAsync(symbol, timeframe, StrategyCandles.Count + 1, cancellationToken, intrabar: settings.BahaliEnabled);
         cancellationToken.ThrowIfCancellationRequested();
         if (data?.Values == null || data.Status == "error")
             return Wait("Bazar məlumatı alınmadı.");
@@ -69,10 +69,12 @@ public sealed class StrategySignalService : IForexSignalService
             return Wait("Son bağlanmış şam köhnədir.");
 
         var window = StrategyCandles.Window(candles, candles.Count);
+        var current = StrategyCandles.ClosedCandles(data.Values, symbol, interval, cutoff + interval)
+            .LastOrDefault(b => b.Time == last.Time + interval);
         var signals = new List<ForexTradeSignal>();
         foreach (var name in enabled)
         {
-            var signal = TradingStrategies.Evaluate(name, symbol, timeframe, window, settings.BahaliScore);
+            var signal = TradingStrategies.Evaluate(name, symbol, timeframe, window, current, live: true);
             signal.BarTime = last.Time;
             signals.Add(signal);
         }

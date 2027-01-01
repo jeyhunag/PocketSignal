@@ -16,7 +16,7 @@ public class TwelveDataMarketDataService(
         string symbol,
         string interval,
         int outputSize,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, bool intrabar = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(outputSize);
         var normalized = symbol.Replace("/", "_").Replace("-", "_").Replace(" ", "").ToUpperInvariant();
@@ -28,7 +28,7 @@ public class TwelveDataMarketDataService(
             lock (CacheGate)
             {
                 var now = DateTimeOffset.UtcNow;
-                var end = BarEnd(now, interval);
+                var end = BarEnd(now, intrabar ? "1min" : interval);
                 var key = (typeof(Entry), normalized, interval, end);
                 if (!cache.TryGetValue(key, out Entry? current) || current == null ||
                     NeedsRefresh(current, outputSize))
