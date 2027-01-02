@@ -65,8 +65,8 @@ public sealed class TwelveDataQuota
 
     private static IEnumerable<string?> Candidates(IConfigurationSection section)
     {
-        yield return section["ApiKeys:0"] ?? section["Forex:ApiKey"];
-        yield return section["ApiKeys:1"] ?? section["Binary:ApiKey"];
+        yield return section["ApiKeys:0"];
+        yield return section["ApiKeys:1"];
         var groups = section.GetChildren()
             .Where(group => group["ApiKey"] != null || group.GetSection("SymbolApiKeys").Exists())
             .ToArray();
@@ -91,7 +91,6 @@ public sealed class TwelveDataQuota
                 return new
                 {
                     index,
-                    group = index == 0 ? "Forex" : "Binary",
                     dailyUsed = usage.Used,
                     dailyRemaining = DailyLimit - usage.Used,
                     minuteUsed = usage.Recent.Count,
@@ -112,12 +111,25 @@ public sealed class TwelveDataQuota
         lock (_gate)
         {
             var now = DateTimeOffset.UtcNow;
-            var selected = MarketDataApiGroupContext.Group == "Binary" ? 1 : 0;
-            if (selected >= KeyCount || selected == exclude) return -1;
-            var best = _usage[_ids[selected]];
-            best.Refresh(now);
-            if (best.Used >= DailyLimit || best.Recent.Count >= MinuteLimit ||
-                best.BlockedUntil != null) return -1;
+            var selected = -1;
+            Usage? best = null;
+            for (var i = 0; i < KeyCount; i++)
+            {
+                if (i == exclude) continue;
+                var usage = _usage[_ids[i]];
+                usage.Refresh(now);
+                if (usage.Used >= DailyLimit || usage.Recent.Count >= MinuteLimit ||
+                    usage.BlockedUntil != null) continue;
+
+                if (best == null || usage.Used < best.Used ||
+                    (usage.Used == best.Used && usage.Recent.Count < best.Recent.Count))
+                {
+                    best = usage;
+                    selected = i;
+                }
+            }
+
+            if (best == null) return -1;
             best.Used++;
             best.Recent.Add(now);
             Save(); // Charge before dispatch, including failed or interrupted requests.

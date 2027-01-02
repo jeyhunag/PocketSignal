@@ -298,10 +298,6 @@ public class AdminController : ControllerBase
             settings.BinarySymbols,
             settings.BinaryActiveSymbol);
 
-        var binaryChecked = settings.BinaryEnabled ? "checked" : "";
-        var btf1Checked = settings.BinaryTimeframe == "1min" ? "checked" : "";
-        var btf5Checked = settings.BinaryTimeframe == "5min" ? "checked" : "";
-        var btf15Checked = (settings.BinaryTimeframe == "15min" || string.IsNullOrWhiteSpace(settings.BinaryTimeframe)) ? "checked" : "";
         var forexChecked = settings.ForexEnabled ? "checked" : "";
         var tf1Checked = settings.ForexTimeframe == "1min" ? "checked" : "";
         var tf5Checked = settings.ForexTimeframe == "5min" ? "checked" : "";
@@ -324,16 +320,9 @@ public class AdminController : ControllerBase
             ? string.Join(", ", settings.ForexActiveSymbols)
             : settings.ForexActiveSymbol;
 
-        var activeBinarySymbolsText = settings.BinaryActiveSymbols.Count > 0
-            ? string.Join(", ", settings.BinaryActiveSymbols)
-            : settings.BinaryActiveSymbol;
-
         var firstForexSymbol = settings.ForexActiveSymbols.Count > 0
             ? settings.ForexActiveSymbols.First()
             : settings.ForexActiveSymbol;
-
-        var binaryStatusUrl =
-            $"/api/market/status?symbol={WebUtility.UrlEncode(settings.BinaryActiveSymbol)}";
 
         var forexStatusUrl =
             $"/api/forex/status?symbol={WebUtility.UrlEncode(firstForexSymbol)}";
@@ -695,30 +684,6 @@ public class AdminController : ControllerBase
     </div>
 
     <div class="grid">
-        <div class="card">
-            <h2>Binary Bot</h2>
-            <label><input type="checkbox" id="binaryPyramidEnabled" {{(settings.BinaryPyramidEnabled ? "checked" : "")}} />
-                Bahalı həyat · Binary demo · M30 · 3 saat · 92%</label>
-            <p class="hint">Bu rejimdə aşağıdakı interval seçimi əvəzinə M30 işləyir. Seçilən cütlər bir hesabı bölüşür. 9 itkidən sonra və ya növbəti pilləyə vəsait çatmadıqda dayanır.</p>
-            <pre id="binaryState"></pre>
-
-            <label class="enabled-row">
-                <input type="checkbox" id="binaryEnabled" {{binaryChecked}} />
-                Binary aktivdir
-            </label>
-
-            <p class="hint" style="margin-top:12px;">Signal timeframe (analiz + interval):</p>
-            <div class="timeframe-row" style="display:flex; flex-wrap:wrap; gap:16px; margin-bottom:12px;">
-                <label><input type="radio" name="binaryTimeframe" value="1min" {{btf1Checked}} /> 1M</label>
-                <label><input type="radio" name="binaryTimeframe" value="5min" {{btf5Checked}} /> 5M</label>
-                <label><input type="radio" name="binaryTimeframe" value="15min" {{btf15Checked}} /> 15M</label>
-                <label><input type="radio" name="binaryTimeframe" value="30min" {{(settings.BinaryTimeframe == "30min" ? "checked" : "")}} /> 30M</label>
-            </div>
-
-            <div class="symbols">
-                {{BuildCheckboxes("binaryActiveSymbols", settings.BinarySymbols, settings.BinaryActiveSymbols)}}
-            </div>
-        </div>
 
         <div class="card">
             <h2>Forex Bot</h2>
@@ -899,7 +864,6 @@ public class AdminController : ControllerBase
         </form>
         <div class="card">
             <h2>Canlı API kvotası</h2>
-            <p>1-ci açar · Forex &nbsp; 2-ci açar · Binary</p>
             <p class="hint">PocketSignal-ın yerli sayğacları hər 30 saniyədən bir yenilənir. Gün UTC ilə sıfırlanır.</p>
             <button type="button" id="refreshQuota" class="small-button">Kvotanı yenilə</button>
             <pre id="quotaResult">Yüklənir…</pre>
@@ -908,13 +872,6 @@ public class AdminController : ControllerBase
 
     <div class="status">
         <h2>Qısa status</h2>
-
-        <p>
-            Binary:
-            <span id="binaryState">{{(settings.BinaryEnabled ? "Aktiv" : "Deaktiv")}}</span>
-            /
-            <strong id="binarySymbol">{{WebUtility.HtmlEncode(activeBinarySymbolsText)}}</strong>
-        </p>
 
         <p>
             Forex:
@@ -937,12 +894,6 @@ public class AdminController : ControllerBase
         <p class="muted">
             Son yenilənmə UTC:
             <span id="updatedAt">{{settings.UpdatedAtUtc:yyyy-MM-dd HH:mm:ss}}</span>
-        </p>
-
-        <p>
-            <a id="binaryStatusLink" href="{{binaryStatusUrl}}" target="_blank">
-                Binary aktiv symbol statusuna bax
-            </a>
         </p>
 
         <p>
@@ -985,9 +936,6 @@ public class AdminController : ControllerBase
             </button>
         </div>
 
-        <p class="muted">
-            Real Binary LONG/SHORT signal Telegram-a gedəndə chart burada da görünəcək.
-        </p>
 
         <div class="chart-grid">
             {{binaryChartCards}}
@@ -1030,18 +978,6 @@ async function displayApiJson(url, output, button) {
     }
 }
 
-async function refreshBinary() {
-    const state = await fetch("/api/binary/pyramid").then(response => response.json());
-    const next = state.nextStake == null ? "Dayanıb" : "$" + state.nextStake.toFixed(2);
-    const trade = state.open;
-    document.getElementById("binaryState").textContent = [
-        "Balans $" + state.balance.toFixed(2) + " · Maks. ardıcıl itki " + state.maximumLosses,
-        trade ? trade.symbol + " " + trade.direction + " · $" + trade.stake + " · " + trade.dueUtc
-              : "Növbəti məbləğ " + next
-    ].join("\n");
-}
-refreshBinary();
-setInterval(refreshBinary, 30000);
 const quotaButton = document.getElementById("refreshQuota");
 function refreshQuota() {
     return displayApiJson("/api/quota", document.getElementById("quotaResult"), quotaButton);
@@ -1095,24 +1031,14 @@ document.getElementById("runBacktest").addEventListener("click", async function 
 });
 
 async function saveSettings() {
-    const binaryEnabledElement = document.getElementById("binaryEnabled");
     const forexEnabledElement = document.getElementById("forexEnabled");
 
-    if (!binaryEnabledElement || !forexEnabledElement) {
+    if (!forexEnabledElement) {
         alert("Admin panel elementləri tam yüklənməyib. Səhifəni yenilə.");
         return;
     }
 
-    const binaryEnabled = binaryEnabledElement.checked;
     const forexEnabled = forexEnabledElement.checked;
-
-    const binaryActiveSymbols = Array
-        .from(document.querySelectorAll("input[name='binaryActiveSymbols']:checked"))
-        .map(x => x.value);
-
-    const binaryActiveSymbol = binaryActiveSymbols.length > 0
-        ? binaryActiveSymbols[0]
-        : "";
 
     const forexActiveSymbols = Array
         .from(document.querySelectorAll("input[name='forexActiveSymbols']:checked"))
@@ -1140,8 +1066,6 @@ async function saveSettings() {
     const forexTimeframeEl = document.querySelector('input[name="forexTimeframe"]:checked');
     const forexTimeframe = forexTimeframeEl ? forexTimeframeEl.value : "15min";
 
-    const binaryTimeframeEl = document.querySelector('input[name="binaryTimeframe"]:checked');
-    const binaryTimeframe = binaryTimeframeEl ? binaryTimeframeEl.value : "15min";
 
     const response = await fetch("/admin/settings", {
         method: "POST",
@@ -1151,11 +1075,6 @@ async function saveSettings() {
         body: JSON.stringify({
             bahaliEnabled: document.getElementById("bahaliEnabled").checked,
             buludEnabled: document.getElementById("buludEnabled").checked,
-            binaryPyramidEnabled: document.getElementById("binaryPyramidEnabled").checked,
-            binaryEnabled,
-            binaryActiveSymbol,
-            binaryActiveSymbols,
-            binaryTimeframe,
             forexEnabled,
             forexActiveSymbol,
             forexActiveSymbols,
@@ -1182,9 +1101,7 @@ async function saveSettings() {
 
     const settings = await response.json();
 
-    document.getElementById("binaryState").innerText = settings.binaryEnabled ? "Aktiv" : "Deaktiv";
     document.getElementById("forexState").innerText = settings.forexEnabled ? "Aktiv" : "Deaktiv";
-    document.getElementById("binarySymbol").innerText = settings.binaryActiveSymbol;
 
     document.getElementById("forexSymbol").innerText =
         settings.forexActiveSymbols && settings.forexActiveSymbols.length > 0
@@ -1198,8 +1115,6 @@ async function saveSettings() {
     document.getElementById("updatedAt").innerText =
         settings.updatedAtUtc.replace("T", " ").substring(0, 19);
 
-    document.getElementById("binaryStatusLink").href =
-        "/api/market/status?symbol=" + encodeURIComponent(settings.binaryActiveSymbol);
 
     const firstForexSymbol =
         settings.forexActiveSymbols && settings.forexActiveSymbols.length > 0

@@ -11,24 +11,18 @@ namespace PocketSignal.Api.Controllers;
 public class MarketController : ControllerBase
 {
     private readonly IMarketDataService _marketDataService;
-    private readonly ISmartSignalService _smartSignalService;
     private readonly ITelegramService _telegramService;
-    private readonly ISignalNotificationService _signalNotificationService;
     private readonly IDailyStatsService _dailyStatsService;
     private readonly ISignalResultTracker _signalResultTracker;
 
     public MarketController(
         IMarketDataService marketDataService,
-        ISmartSignalService smartSignalService,
         ITelegramService telegramService,
-        ISignalNotificationService signalNotificationService,
         IDailyStatsService dailyStatsService,
         ISignalResultTracker signalResultTracker)
     {
         _marketDataService = marketDataService;
-        _smartSignalService = smartSignalService;
         _telegramService = telegramService;
-        _signalNotificationService = signalNotificationService;
         _dailyStatsService = dailyStatsService;
         _signalResultTracker = signalResultTracker;
     }
@@ -55,78 +49,6 @@ public class MarketController : ControllerBase
                 return BadRequest(result);
 
             return Ok(result);
-        }
-    }
-
-    [HttpGet("signal")]
-    public async Task<IActionResult> GetSignal(
-        [FromQuery] string symbol = "EUR/USD",
-        CancellationToken cancellationToken = default)
-    {
-        using (MarketDataApiGroupContext.Use("Binary"))
-        {
-            var signal = await _smartSignalService.AnalyzeAsync(
-                symbol,
-                "15min",
-                cancellationToken);
-
-            return Ok(signal);
-        }
-    }
-
-    [HttpGet("status")]
-    public async Task<IActionResult> GetStatus(
-        [FromQuery] string symbol = "EUR/USD",
-        CancellationToken cancellationToken = default)
-    {
-        using (MarketDataApiGroupContext.Use("Binary"))
-        {
-            var signal = await _smartSignalService.AnalyzeAsync(
-                symbol,
-                "15min",
-                cancellationToken);
-
-            var message = SignalMessageFormatter.Format(signal);
-
-            return Content(message, "text/plain; charset=utf-8");
-        }
-    }
-
-    [HttpGet("notify")]
-    public async Task<IActionResult> NotifySignal(
-        [FromQuery] string symbol = "EUR/USD",
-        CancellationToken cancellationToken = default)
-    {
-        using (MarketDataApiGroupContext.Use("Binary"))
-        {
-            var signal = await _smartSignalService.AnalyzeAsync(
-                symbol,
-                "15min",
-                cancellationToken);
-
-            var result = await _signalNotificationService.NotifyIfValidSignalAsync(
-                signal,
-                cancellationToken);
-
-            _dailyStatsService.RecordCheck(
-                signal,
-                result.Sent,
-                result.Message);
-
-            return Ok(new
-            {
-                sent = result.Sent,
-                notificationMessage = result.Message,
-
-                symbol = signal.Symbol,
-                direction = signal.Direction,
-                expiryMinutes = signal.ExpiryMinutes,
-                expiryReason = signal.ExpiryReason,
-                confidence = signal.Confidence,
-                grade = signal.Grade,
-                signalMessage = signal.Message,
-                reasons = signal.Reasons
-            });
         }
     }
 

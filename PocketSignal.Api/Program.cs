@@ -34,7 +34,6 @@ builder.Services.AddHttpClient();
 
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<TwelveDataQuota>();
-builder.Services.AddSingleton<BinaryPyramidService>();
 
 builder.Services.AddDbContext<PocketSignalDbContext>(options =>
 {
@@ -51,7 +50,6 @@ builder.Services.AddHttpClient<IMarketDataService, TwelveDataMarketDataService>(
 builder.Services.AddSingleton<IAdminRuntimeSettingsService, AdminRuntimeSettingsService>();
 
 // Binary services
-builder.Services.AddScoped<ISmartSignalService, BinarySignalService>();
 builder.Services.AddScoped<ISignalNotificationService, SignalNotificationService>();
 builder.Services.AddScoped<IBinaryChartImageService, BinaryChartImageService>();
 builder.Services.AddSingleton<ISignalResultTracker, SignalResultTracker>();
@@ -74,7 +72,6 @@ builder.Services.AddHttpClient<ITelegramService, TelegramService>();
 
 
 // Workers
-builder.Services.AddHostedService<SignalWorker>();
 builder.Services.AddHostedService<ForexWorker>();
 builder.Services.AddHostedService<StartupNotificationWorker>();
 builder.Services.AddHostedService<DailyTradeReportWorker>();
@@ -101,7 +98,6 @@ app.UseStaticFiles();
 app.UseAuthorization();
 
 app.MapControllers();
-app.MapGet("/api/binary/pyramid", (BinaryPyramidService service) => service.Read());
 app.MapGet("/api/quota", (TwelveDataQuota quota) => quota.Status());
 
 app.Run();

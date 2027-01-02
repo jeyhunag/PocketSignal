@@ -29,7 +29,7 @@ public class TwelveDataMarketDataService(
             {
                 var now = DateTimeOffset.UtcNow;
                 var end = BarEnd(now, intrabar ? "1min" : interval);
-                var key = (typeof(Entry), MarketDataApiGroupContext.Group, normalized, interval, end);
+                var key = (typeof(Entry), normalized, interval, end);
                 if (!cache.TryGetValue(key, out Entry? current) || current == null ||
                     NeedsRefresh(current, outputSize))
                 {
