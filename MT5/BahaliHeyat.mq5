@@ -1,4 +1,4 @@
-#property version "1.00"
+#property version "1.01"
 #property indicator_chart_window
 #property indicator_buffers 5
 #property indicator_plots 5
@@ -18,6 +18,20 @@
 #property indicator_label4 "EMA 100"
 #property indicator_label5 "EMA 200"
 
+int OnCalculate(const int rates_total,
+                const int prev_calculated,
+                const datetime &time[],
+                const double &open[],
+                const double &high[],
+                const double &low[],
+                const double &close[],
+                const long &tick_volume[],
+                const long &volume[],
+                const int &spread[])
+{
+   return CalculateSignals(rates_total,prev_calculated,time,open,high,low,close);
+}
+
 input double GoldTrigger=1.0;       // Gold: price distance beyond wick
 input double GoldStop=15.0;         // Gold: price distance from entry
 input double ForexTriggerPips=1.0;
@@ -26,7 +40,6 @@ input double CustomUnit=0;          // 0 = automatic, otherwise price per unit
 input double MinTargetUnits=2.0;    // Gold dollars or FX pips
 input int PivotWidth=2;
 input int Lookback=60;
-input int ConfirmationBars=8;
 input double MinBodyPercent=50;
 input int HistoryBars=500;
 input bool EmaContinuation=true;
@@ -50,7 +63,7 @@ int OnInit()
 {
    ArrayInitialize(handles,INVALID_HANDLE);
    if(PivotWidth<1 || PivotWidth>20 || Lookback<3*PivotWidth+3 || Lookback>500 ||
-      HistoryBars<1 || HistoryBars>10000 || ConfirmationBars<1 || ConfirmationBars>100 ||
+      HistoryBars<1 || HistoryBars>10000 ||
       MinBodyPercent<=0 || MinBodyPercent>100 || GoldTrigger<=0 || GoldStop<=0 ||
       ForexTriggerPips<=0 || ForexStopPips<=0 || MinTargetUnits<0 || CustomUnit<0)
       return INIT_PARAMETERS_INCORRECT;
@@ -110,45 +123,54 @@ struct Setup
 bool FindSetup(const int bar,const int side,const double &edge[],const double &op[],
                const double &cl[],const double &hi[],const double &lo[],Setup &s)
 {
-   double reached=-DBL_MAX;
-   for(int b=bar+1;b<=bar+ConfirmationBars;b++)
+   int b=bar+1;
+   double level=Snap(edge[b]+side*gap);
+   double body=side*(cl[b]-op[b]);
+   if(body<=0 || body*100<MinBodyPercent*(hi[b]-lo[b])) return false;
+   int recent=-1,older=-1;
+   for(int i=b+PivotWidth+1;i<=b+Lookback;i++)
    {
-      double level=Snap(edge[b]+side*gap);
-      bool used=reached>=side*level;
-      reached=MathMax(reached,side*edge[b]);
-      double body=side*(cl[b]-op[b]);
-      if(used || body<=0 || body*100<MinBodyPercent*(hi[b]-lo[b])) continue;
-      int recent=-1,older=-1;
-      for(int i=b+PivotWidth+1;i<=b+Lookback;i++)
-      {
-         bool pivot=true;
-         for(int j=1;j<=PivotWidth;j++)
-            if(side*edge[i]<=side*edge[i-j] || side*edge[i]<=side*edge[i+j])
-            { pivot=false; break; }
-         if(!pivot) continue;
-         if(recent<0) recent=i;
-         else { older=i; break; }
-      }
-      if(older<0 || side*(edge[older]-edge[recent])<=0) continue;
-      double slope=(edge[recent]-edge[older])/(older-recent);
-      double line=edge[recent]+slope*(recent-b);
-      if(side*(op[b]-line)>0 || side*(cl[b]-line)<=0) continue;
-      bool broken=false,turn=false;
-      for(int i=older-1;i>=b;i--)
-      {
-         if(i>b && side*(cl[i]-edge[recent]-slope*(recent-i))>0)
-         { broken=true; break; }
-         if(side>0 ? (wr[i+1]<=-85 && wr[i]>-85) : (wr[i+1]>=-15 && wr[i]<-15))
-            turn=true;
-      }
-      if(broken) continue;
-      bool cross=side*(op[b]-fast[b])<=0 && side*(cl[b]-fast[b])>0;
-      if(!turn && !(EmaContinuation && cross)) continue;
-      s.first=older; s.second=recent; s.broken=b; s.side=side;
-      s.trigger=level; s.continuation=!turn;
-      return true;
+      bool pivot=true;
+      for(int j=1;j<=PivotWidth;j++)
+         if(side*edge[i]<=side*edge[i-j] || side*edge[i]<=side*edge[i+j])
+         { pivot=false; break; }
+      if(!pivot) continue;
+      if(recent<0) recent=i;
+      else { older=i; break; }
    }
-   return false;
+   if(older<0 || side*(edge[older]-edge[recent])<=0) return false;
+   double slope=(edge[recent]-edge[older])/(older-recent);
+   double line=edge[recent]+slope*(recent-b);
+   if(side*(op[b]-line)>0 || side*(cl[b]-line)<=0) return false;
+   bool broken=false,turn=false;
+   for(int i=older-1;i>=b;i--)
+   {
+      if(i>b && side*(cl[i]-edge[recent]-slope*(recent-i))>0)
+      { broken=true; break; }
+      if(side>0 ? (wr[i+1]<=-85 && wr[i]>-85) : (wr[i+1]>=-15 && wr[i]<-15))
+         turn=true;
+   }
+   if(broken) return false;
+   bool cross=side*(op[b]-fast[b])<=0 && side*(cl[b]-fast[b])>0;
+   if(!turn && !(EmaContinuation && cross)) return false;
+   s.first=older; s.second=recent; s.broken=b; s.side=side;
+   s.trigger=level; s.continuation=!turn;
+   return true;
+}
+
+// Keep the most recent break in each direction until its first crossing.
+// Offsets advance only when a new chart bar starts.
+void Advance(Setup &pending,const double &edge[],int bar)
+{
+   if(pending.side==0) return;
+   if(pending.side*(edge[bar+1]-pending.trigger)>=0)
+   {
+      pending.side=0;
+      return;
+   }
+   pending.first++;
+   pending.second++;
+   pending.broken++;
 }
 
 // Use only EMA values known at the opening time of the trigger bar.
@@ -219,14 +241,13 @@ bool ReadLine(int handle,int count,double &dest[])
    return true;
 }
 
-int OnCalculate(const int total,const int previous,const datetime &time[],
+int CalculateSignals(const int total,const int previous,const datetime &time[],
                 const double &open[],const double &high[],const double &low[],
-                const double &close[],const long &tick_volume[],const long &volume[],
-                const int &spread[])
+                const double &close[])
 {
    ArraySetAsSeries(time,true); ArraySetAsSeries(open,true);
    ArraySetAsSeries(high,true); ArraySetAsSeries(low,true); ArraySetAsSeries(close,true);
-   int reserve=ConfirmationBars+Lookback+PivotWidth+215;
+   int reserve=1+Lookback+PivotWidth+215;
    if(total<=reserve)
    {
       Panel("Bahali Heyat | Waiting for history");
@@ -274,12 +295,26 @@ int OnCalculate(const int total,const int previous,const datetime &time[],
    }
    string title=_Symbol+" "+TF(_Period);
    string status=title+" | WPR "+DoubleToString(wr[0],1)+" | WAIT";
-   for(int bar=start;bar>=0 && !IsStopped();bar--)
+   static Setup up,down;
+   if(reset)
+   {
+      up.side=0;
+      down.side=0;
+   }
+   // Replay history once. On subsequent ticks retain the current setup.
+   int oldest=reset ? start : (fresh ? MathMax(0,start-1) : 0);
+   for(int bar=oldest;bar>=0 && !IsStopped();bar--)
    {
       buy[bar]=EMPTY_VALUE; sell[bar]=EMPTY_VALUE;
-      Setup up={},down={};
-      bool hasBuy=FindSetup(bar,1,high,open,close,high,low,up);
-      bool hasSell=FindSetup(bar,-1,low,open,close,high,low,down);
+      if(reset || fresh)
+      {
+         Advance(up,high,bar);
+         Advance(down,low,bar);
+         Setup candidate;
+         if(FindSetup(bar,1,high,open,close,high,low,candidate)) up=candidate;
+         if(FindSetup(bar,-1,low,open,close,high,low,candidate)) down=candidate;
+      }
+      bool hasBuy=up.side!=0,hasSell=down.side!=0;
       bool crossedBuy=hasBuy && high[bar]>=up.trigger;
       bool crossedSell=hasSell && low[bar]<=down.trigger;
       if(!hasBuy && !hasSell) continue;
@@ -294,7 +329,8 @@ int OnCalculate(const int total,const int previous,const datetime &time[],
       string direction=longSide ? "BUY" : "SELL";
       if(bar==0)
       {
-         if(longSide) Trend(s,time,high,bar);
+         if(s.first>=total) ObjectDelete(0,prefix+"Trend");
+         else if(longSide) Trend(s,time,high,bar);
          else Trend(s,time,low,bar);
       }
       if(!crossedBuy && !crossedSell)
@@ -336,3 +372,5 @@ int OnCalculate(const int total,const int previous,const datetime &time[],
    Panel(status);
    return total;
 }
+
+// End of BahaliHeyat 1.01
