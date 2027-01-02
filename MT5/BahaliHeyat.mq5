@@ -1,4 +1,4 @@
-#property version "1.02"
+#property version "1.03"
 #property indicator_chart_window
 #property indicator_buffers 5
 #property indicator_plots 5
@@ -29,6 +29,11 @@ input int Lookback=60;
 input double MinBodyPercent=50;
 input int HistoryBars=500;
 input bool EmaContinuation=true;
+input bool ShowDashboard=true;
+input int PanelLeft=12;
+input int PanelTop=32;
+input int PanelFont=10;
+
 input bool Popup=true;
 input bool Sound=true;
 input bool MobilePush=false;
@@ -48,7 +53,7 @@ string TF(ENUM_TIMEFRAMES tf){return StringSubstr(EnumToString(tf),7);}
 int OnInit()
 {
    ArrayInitialize(handles,INVALID_HANDLE);
-   if(PivotWidth<1 || PivotWidth>20 || Lookback<3*PivotWidth+3 || Lookback>500 ||
+   if(PanelFont<8 || PanelFont>16 || PanelLeft<0 || PanelTop<0 || PivotWidth<1 || PivotWidth>20 || Lookback<3*PivotWidth+3 || Lookback>500 ||
       HistoryBars<1 || HistoryBars>10000 ||
       MinBodyPercent<=0 || MinBodyPercent>100 || GoldTrigger<=0 || GoldStop<=0 ||
       ForexTriggerPips<=0 || ForexStopPips<=0 || MinTargetUnits<0 || CustomUnit<0)
@@ -71,6 +76,8 @@ int OnInit()
    ArraySetAsSeries(buy,true); ArraySetAsSeries(sell,true);
    ArraySetAsSeries(fast,true); ArraySetAsSeries(medium,true);
    ArraySetAsSeries(slow,true); ArraySetAsSeries(wr,true);
+   PlotIndexSetInteger(0,PLOT_LINE_WIDTH,3);
+   PlotIndexSetInteger(1,PLOT_LINE_WIDTH,3);
    PlotIndexSetInteger(0,PLOT_ARROW,233);
    PlotIndexSetInteger(1,PLOT_ARROW,234);
    PlotIndexSetInteger(0,PLOT_ARROW_SHIFT,12);
@@ -204,18 +211,147 @@ void Trend(const Setup &s,const datetime &times[],const double &edge[],int bar)
    ObjectSetInteger(0,id,OBJPROP_RAY_RIGHT,false);
 }
 
-void Panel(string msg)
+struct VirtualSignal
 {
-   string id=prefix+"Status";
+   int side;
+   datetime stamp;
+   double entry,sl,tp;
+};
+VirtualSignal pending[];
+int buys=0,sells=0,wins=0,losses=0,run=0,maxWins=0,maxLosses=0;
+int historyCount=0,blocked=0;
+double points=0;
+datetime sessionStart=0,lastSignal=0,lastBlock=0;
+string lastInfo="--",lastLevels="--",lastResult="--";
+color green=C'68,222,167',red=C'255,113,132',purple=C'189,158,255';
+int rowHeight,panelWidth;
+
+void Box(string key,int y,int height,color shade)
+{
+   string id=prefix+key;
+   ObjectCreate(0,id,OBJ_RECTANGLE_LABEL,0,0,0);
+   ObjectSetInteger(0,id,OBJPROP_XDISTANCE,PanelLeft);
+   ObjectSetInteger(0,id,OBJPROP_YDISTANCE,PanelTop+y);
+   ObjectSetInteger(0,id,OBJPROP_XSIZE,panelWidth);
+   ObjectSetInteger(0,id,OBJPROP_YSIZE,height);
+   ObjectSetInteger(0,id,OBJPROP_BGCOLOR,shade);
+   ObjectSetInteger(0,id,OBJPROP_BORDER_TYPE,BORDER_FLAT);
+   ObjectSetInteger(0,id,OBJPROP_COLOR,C'93,67,144');
+   ObjectSetInteger(0,id,OBJPROP_SELECTABLE,false);
+}
+
+void TextCell(int row,bool right,string value,color shade)
+{
+   string id=prefix+(right?"V":"K")+IntegerToString(row);
    if(ObjectFind(0,id)<0)
    {
       ObjectCreate(0,id,OBJ_LABEL,0,0,0);
-      ObjectSetInteger(0,id,OBJPROP_XDISTANCE,10);
-      ObjectSetInteger(0,id,OBJPROP_YDISTANCE,24);
-      ObjectSetInteger(0,id,OBJPROP_COLOR,clrDeepSkyBlue);
-      ObjectSetInteger(0,id,OBJPROP_FONTSIZE,10);
+      ObjectSetInteger(0,id,OBJPROP_ANCHOR,right?ANCHOR_RIGHT_UPPER:ANCHOR_LEFT_UPPER);
+      ObjectSetInteger(0,id,OBJPROP_XDISTANCE,PanelLeft+(right?panelWidth-12:12));
+      ObjectSetInteger(0,id,OBJPROP_YDISTANCE,PanelTop+row*rowHeight+3);
+      ObjectSetInteger(0,id,OBJPROP_FONTSIZE,PanelFont);
+      ObjectSetString(0,id,OBJPROP_FONT,row==0?"Segoe UI Bold":"Segoe UI");
+      ObjectSetInteger(0,id,OBJPROP_SELECTABLE,false);
    }
-   ObjectSetString(0,id,OBJPROP_TEXT,msg);
+   ObjectSetInteger(0,id,OBJPROP_COLOR,shade);
+   ObjectSetString(0,id,OBJPROP_TEXT,value);
+}
+
+void Row(int index,string label,string value,color shade)
+{
+   TextCell(index,false,label,C'190,191,219');
+   TextCell(index,true,value,shade);
+}
+
+void Panel(string msg)
+{
+   if(!ShowDashboard) return;
+   static string old="";
+   int done=wins+losses;
+   string key=msg+(ArraySize(wr)>0?DoubleToString(wr[0],1):"")+lastInfo+lastResult+IntegerToString(done)+" "+IntegerToString(blocked)+" "+IntegerToString(historyCount);
+   if(key==old) return;
+   old=key;
+   if(ObjectFind(0,prefix+"Board")<0)
+   {
+      double scale=TerminalInfoInteger(TERMINAL_SCREEN_DPI)/96.0;
+      rowHeight=(int)MathCeil((PanelFont*1.65+6)*scale);
+      panelWidth=(int)MathCeil(PanelFont*33*scale);
+      Box("Board",0,19*rowHeight+4,C'17,16,32');
+      Box("Header",0,rowHeight,C'62,36,99');
+      Box("Stats",5*rowHeight,rowHeight,C'43,30,71');
+      Box("Latest",14*rowHeight,rowHeight,C'43,30,71');
+   }
+   TextCell(0,false,"BAHALI HƏYAT     1.03",clrWhite);
+   TextCell(0,true,_Symbol+"  "+TF(_Period),purple);
+   TextCell(1,false,msg,clrAqua);
+   Row(2,"Williams %R (14)",ArraySize(wr)>0?DoubleToString(wr[0],1):"--",clrWhite);
+   Row(3,"Əvvəlki oxlar",IntegerToString(historyCount),purple);
+   Row(4,"EMA / SL filtri",IntegerToString(blocked),clrGold);
+   TextCell(5,false,"SESSİYA",purple);
+   TextCell(5,true,TimeToString(sessionStart,TIME_DATE|TIME_MINUTES),clrWhite);
+   Row(6,"Siqnallar",IntegerToString(buys+sells),clrWhite);
+   Row(7,"BUY  /  SELL",StringFormat("%d  /  %d",buys,sells),clrAqua);
+   Row(8,"TP  /  SL",StringFormat("%d  /  %d",wins,losses),clrWhite);
+   Row(9,"Açıq siqnallar",IntegerToString(ArraySize(pending)),clrGold);
+   Row(10,"Uğur faizi",done>0?DoubleToString(100.0*wins/done,1)+"%":"--",green);
+   Row(11,"Maks. ardıcıl TP",IntegerToString(maxWins),green);
+   Row(12,"Maks. ardıcıl SL",IntegerToString(maxLosses),red);
+   Row(13,"Xalis punkt",DoubleToString(points,0),points<0?red:green);
+   TextCell(14,false,"SON SİQNAL",purple);
+   TextCell(15,false,lastInfo,clrWhite);
+   TextCell(16,false,lastLevels,clrAqua);
+   Row(17,"Son nəticə",lastResult,clrWhite);
+   Row(18,"Rejim",MQLInfoInteger(MQL_TESTER)?"VİZUAL TEST":"QRAFİK",purple);
+}
+
+// Score each signal independently, in the order in which ticks reach a level.
+void UpdateResults(double price)
+{
+   int keep=0;
+   int count=ArraySize(pending);
+   for(int i=0;i<count;i++)
+   {
+      VirtualSignal item=pending[i];
+      bool won=item.side*(price-item.tp)>=0;
+      bool lost=item.side*(price-item.sl)<=0;
+      if(!won && !lost)
+      {
+         pending[keep++]=item;
+         continue;
+      }
+      double delta=item.side*((won?item.tp:item.sl)-item.entry)/_Point;
+      points+=delta;
+      if(won)
+      {
+         wins++;
+         run=MathMax(0,run)+1;
+         maxWins=MathMax(maxWins,run);
+      }
+      else
+      {
+         losses++;
+         run=MathMin(0,run)-1;
+         maxLosses=MathMax(maxLosses,-run);
+      }
+      lastResult=(won?"TP  +":"SL  ")+DoubleToString(delta,0)+" pts";
+   }
+   if(keep!=count) ArrayResize(pending,keep);
+}
+
+void RecordSignal(datetime stamp,int side,double entry,double sl,double tp,string source)
+{
+   int index=ArraySize(pending);
+   if(ArrayResize(pending,index+1,32)!=index+1) return;
+   pending[index].side=side;
+   pending[index].stamp=stamp;
+   pending[index].entry=entry;
+   pending[index].sl=sl;
+   pending[index].tp=tp;
+   lastSignal=stamp;
+   if(side>0) buys++; else sells++;
+   lastInfo=(side>0?"BUY  ":"SELL  ")+Price(entry)+"    "+TimeToString(TimeCurrent(),TIME_DATE|TIME_MINUTES);
+   lastLevels="SL "+Price(sl)+"   TP "+Price(tp)+"   "+source;
+   Print("Bahali Heyat | ",lastInfo," | ",lastLevels);
 }
 
 bool ReadLine(int handle,int count,double &dest[])
@@ -238,10 +374,18 @@ int OnCalculate(const int rates_total,
                 const long &volume[],
                 const int &spread[])
 {
+   if(sessionStart==0)
+   {
+      sessionStart=TimeCurrent();
+      if(MQLInfoInteger(MQL_TESTER) && rates_total>0)
+         sessionStart=time[ArrayGetAsSeries(time)?0:rates_total-1];
+   }
    const int total=rates_total;
    const int previous=prev_calculated;
    ArraySetAsSeries(time,true); ArraySetAsSeries(open,true);
    ArraySetAsSeries(high,true); ArraySetAsSeries(low,true); ArraySetAsSeries(close,true);
+   if(total<1) return 0;
+   UpdateResults(close[0]);
    int reserve=1+Lookback+PivotWidth+215;
    if(total<=reserve)
    {
@@ -289,7 +433,8 @@ int OnCalculate(const int rates_total,
       ObjectDelete(0,prefix+"TP");
    }
    string title=_Symbol+" "+TF(_Period);
-   string status=title+" | WPR "+DoubleToString(wr[0],1)+" | WAIT";
+   string status="Gözlənilir: WPR və trend qırılması";
+   if(reset) historyCount=0;
    static Setup up,down;
    if(reset)
    {
@@ -315,7 +460,7 @@ int OnCalculate(const int rates_total,
       if(!hasBuy && !hasSell) continue;
       if(crossedBuy && crossedSell)
       {
-         if(bar==0) status=title+" | WAIT: both directions";
+         if(bar==0) status="Gözlənilir: iki istiqamət";
          continue;
       }
       bool longSide=crossedBuy || (!crossedSell && hasBuy && (!hasSell || up.broken<=down.broken));
@@ -330,7 +475,7 @@ int OnCalculate(const int rates_total,
       }
       if(!crossedBuy && !crossedSell)
       {
-         if(bar==0) status=title+" | WAIT "+direction+" "+Price(s.trigger);
+         if(bar==0) status="Fitil təsdiqi: "+direction+" "+Price(s.trigger);
          continue;
       }
       double entry=longSide ? MathMax(open[bar],s.trigger) : MathMin(open[bar],s.trigger);
@@ -344,28 +489,48 @@ int OnCalculate(const int rates_total,
       }
       if(tp<=0 || sl<=0 || MathAbs(tp-entry)<minRoom)
       {
-         if(bar==0) status=title+" | WAIT: EMA target";
+         if(bar==0)
+         {
+            status=tp<=0 ? "Hədəf istiqamətində EMA yoxdur" : "EMA çox yaxın / SL uyğunsuz";
+            if(time[0]>=sessionStart && lastBlock!=time[0])
+            {
+               lastBlock=time[0];
+               blocked++;
+            }
+         }
          continue;
       }
       if(longSide) buy[bar]=entry; else sell[bar]=entry;
-      if(bar!=0) continue;
+      if(bar!=0)
+      {
+         if(reset && time[bar]<sessionStart) historyCount++;
+         continue;
+      }
       status=title+" "+direction+" "+Price(entry)+" SL "+Price(sl)+" TP "+Price(tp)+" "+source;
       if(s.continuation) status+=" EMA continuation";
       Horizontal("Entry",entry,clrDeepSkyBlue);
       Horizontal("SL",sl,clrTomato);
       Horizontal("TP",tp,clrLimeGreen);
-      if(!reset && lastAlert!=time[0] && s.side*(close[0]-s.trigger)>=0)
+      if(time[0]>=sessionStart && lastSignal!=time[0] && s.side*(close[0]-s.trigger)>=0)
+      {
+         RecordSignal(time[0],s.side,entry,sl,tp,source);
+         UpdateResults(close[0]);
+      }
+      if(!MQLInfoInteger(MQL_TESTER) && lastSignal==time[0] && !reset && lastAlert!=time[0] && s.side*(close[0]-s.trigger)>=0)
       {
          lastAlert=time[0];
          if(Popup) Alert(status);
          if(Sound) PlaySound("alert.wav");
          if(MobilePush && !SendNotification(status)) Print("Push error ",GetLastError());
       }
-      if(reset) lastAlert=time[0];
+      if(reset && !MQLInfoInteger(MQL_TESTER)) lastAlert=time[0];
    }
    seen=time[0];
+   if(lastSignal==time[0]) status="Siqnal təsdiqləndi";
+   else if(StringFind(status,title+" BUY")==0 || StringFind(status,title+" SELL")==0)
+      status="Əvvəlki siqnal";
    Panel(status);
    return total;
 }
 
-// End of BahaliHeyat 1.02
+// End of BahaliHeyat 1.03
