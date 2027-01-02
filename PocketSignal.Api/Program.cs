@@ -50,7 +50,6 @@ builder.Services.AddHttpClient<IMarketDataService, TwelveDataMarketDataService>(
 builder.Services.AddSingleton<IAdminRuntimeSettingsService, AdminRuntimeSettingsService>();
 
 // Binary services
-builder.Services.AddScoped<ISmartSignalService, BinarySignalService>();
 builder.Services.AddScoped<ISignalNotificationService, SignalNotificationService>();
 builder.Services.AddScoped<IBinaryChartImageService, BinaryChartImageService>();
 builder.Services.AddSingleton<ISignalResultTracker, SignalResultTracker>();
@@ -73,7 +72,6 @@ builder.Services.AddHttpClient<ITelegramService, TelegramService>();
 
 
 // Workers
-builder.Services.AddHostedService<SignalWorker>();
 builder.Services.AddHostedService<ForexWorker>();
 builder.Services.AddHostedService<StartupNotificationWorker>();
 builder.Services.AddHostedService<DailyTradeReportWorker>();
