@@ -1,4 +1,4 @@
-#property version "1.01"
+#property version "1.02"
 #property indicator_chart_window
 #property indicator_buffers 5
 #property indicator_plots 5
@@ -17,20 +17,6 @@
 #property indicator_label3 "EMA 50"
 #property indicator_label4 "EMA 100"
 #property indicator_label5 "EMA 200"
-
-int OnCalculate(const int rates_total,
-                const int prev_calculated,
-                const datetime &time[],
-                const double &open[],
-                const double &high[],
-                const double &low[],
-                const double &close[],
-                const long &tick_volume[],
-                const long &volume[],
-                const int &spread[])
-{
-   return CalculateSignals(rates_total,prev_calculated,time,open,high,low,close);
-}
 
 input double GoldTrigger=1.0;       // Gold: price distance beyond wick
 input double GoldStop=15.0;         // Gold: price distance from entry
@@ -241,10 +227,19 @@ bool ReadLine(int handle,int count,double &dest[])
    return true;
 }
 
-int CalculateSignals(const int total,const int previous,const datetime &time[],
-                const double &open[],const double &high[],const double &low[],
-                const double &close[])
+int OnCalculate(const int rates_total,
+                const int prev_calculated,
+                const datetime &time[],
+                const double &open[],
+                const double &high[],
+                const double &low[],
+                const double &close[],
+                const long &tick_volume[],
+                const long &volume[],
+                const int &spread[])
 {
+   const int total=rates_total;
+   const int previous=prev_calculated;
    ArraySetAsSeries(time,true); ArraySetAsSeries(open,true);
    ArraySetAsSeries(high,true); ArraySetAsSeries(low,true); ArraySetAsSeries(close,true);
    int reserve=1+Lookback+PivotWidth+215;
@@ -373,4 +368,4 @@ int CalculateSignals(const int total,const int previous,const datetime &time[],
    return total;
 }
 
-// End of BahaliHeyat 1.01
+// End of BahaliHeyat 1.02
